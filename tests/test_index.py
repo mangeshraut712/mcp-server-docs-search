@@ -613,3 +613,24 @@ def test_split_sections_expands_image_alt_text():
     assert "![" not in sec.text
     assert sec.start_line == 1 and sec.end_line == 4
 
+
+
+def test_indented_code_does_not_prevent_following_ordered_list(tmp_path):
+    text = "# Guide\n\n    literal text\n2. Example\n   ```\n   hiddenneedle\n     ```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+    assert idx.list_docs() == {"guide.md": ["Guide", "Later"]}
+    assert idx.read("guide.md", "Later") == "# Later\nproseword"
+
+
+@pytest.mark.parametrize("padding", [1, 2, 3, 4, 5])
+def test_empty_list_trailing_spaces_do_not_change_content_indent(tmp_path, padding):
+    text = "# Guide\n-" + " " * padding + "\n  ```\n  hiddenneedle\n    ```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+    assert idx.list_docs() == {"guide.md": ["Guide", "Later"]}
+    assert idx.read("guide.md", "Later") == "# Later\nproseword"

@@ -105,7 +105,8 @@ def _list_content(line: str, containers: list[_ListContainer], paragraph: bool) 
         parent = base
         padding = len(marker.group(4) or "")
         # More than four spaces after a marker start indented code, not extra list padding.
-        base += marker.end() - padding + (padding if 1 <= padding <= 4 else 1)
+        content_padding = padding if content[marker.end():].strip() and 1 <= padding <= 4 else 1
+        base += marker.end() - padding + content_padding
         containers.append(_ListContainer(base, parent, marker.group(2)[-1]))
         paragraph = False  # The new item's first block is not a paragraph continuation.
         content = expanded[base:]
@@ -242,7 +243,9 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
             current = current[:start] + current[end + 3 :]
         visible.append(current)
         if current.strip():
-            paragraph = bool(content.strip()) and not _nonparagraph_block(content) and not _SETEXT.fullmatch(content)
+            indented_code = not paragraph and content.startswith("    ")
+            paragraph = (bool(content.strip()) and not indented_code
+                         and not _nonparagraph_block(content) and not _SETEXT.fullmatch(content))
         elif not was_in_comment:
             paragraph = False
 
