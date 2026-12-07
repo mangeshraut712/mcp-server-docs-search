@@ -22,6 +22,7 @@ TOOLS: list[dict[str, Any]] = [
                 "top_k": {"type": "integer", "minimum": 1, "maximum": 50, "description": "Number of results (default 5)"},
                 "path_glob": {"type": "string", "description": "Only search docs matching this glob, e.g. 'guides/*'"},
                 "snippet_width": {"type": "integer", "minimum": 1, "description": "Maximum character width for each snippet (default 240)"},
+                "min_score": {"type": "number", "exclusiveMinimum": 0, "description": "Only return hits at or above this BM25 score (default: no cutoff)"},
             },
             "required": ["query"],
         },
@@ -60,7 +61,9 @@ def call_tool(index: DocsIndex, name: str, args: dict[str, Any]) -> dict[str, An
             snippet_width = int(raw_width)
             if snippet_width <= 0:
                 raise ValueError("snippet_width must be a positive integer")
-            hits = index.search(query, int(args.get("top_k", 5)), args.get("path_glob"))
+            if "min_score" in args and args["min_score"] is None:
+                raise ValueError("min_score must be a positive finite number")
+            hits = index.search(query, int(args.get("top_k", 5)), args.get("path_glob"), min_score=args.get("min_score"))
             if not hits:
                 return _text("No matching sections.")
             parts = []

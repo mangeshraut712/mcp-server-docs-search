@@ -327,7 +327,17 @@ class DocsIndex:
                 headings[section.path].append(section.heading)
         return headings
 
-    def search(self, query: str, top_k: int = 5, path_glob: str | None = None) -> list[tuple[float, Section]]:
+    def search(self, query: str, top_k: int = 5, path_glob: str | None = None,
+               min_score: float | None = None) -> list[tuple[float, Section]]:
+        if min_score is not None:
+            try:
+                if isinstance(min_score, bool) or not isinstance(min_score, (int, float)):
+                    raise ValueError
+                min_score = float(min_score)
+                if not math.isfinite(min_score) or min_score <= 0:
+                    raise ValueError
+            except (ValueError, OverflowError) as exc:
+                raise DocsError("min_score must be a positive finite number") from exc
         self.refresh()
         terms = list(dict.fromkeys(tokenize(query)))
         if not terms or not self.sections:
@@ -345,7 +355,7 @@ class DocsIndex:
                 idf = math.log(1 + (n - self.df[t] + 0.5) / (self.df[t] + 0.5))
                 denom = f + self.K1 * (1 - self.B + self.B * sec.length / (self.avgdl or 1))
                 score += idf * f * (self.K1 + 1) / denom
-            if score > 0:
+            if score > 0 and (min_score is None or score >= min_score):
                 scored.append((score, sec))
         scored.sort(key=lambda x: (-x[0], x[1].path, x[1].start_line))
         return scored[: max(1, top_k)]

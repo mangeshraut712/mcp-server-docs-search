@@ -76,6 +76,52 @@ def test_cli_search(capsys):
     assert main(["search", "x", "--root", "/no/such/dir"]) == 2
 
 
+def test_min_score_cli_filters_hits_and_all_filtered_is_normal_no_match(tmp_path, capsys):
+    (tmp_path / "strong.md").write_text("# Rotate keys\nRotate keys safely.\n")
+    (tmp_path / "weak.md").write_text("# Guide\nManage keys.\n")
+    hits = DocsIndex(tmp_path).search("rotate keys")
+    threshold = (hits[0][0] + hits[1][0]) / 2
+    args = ["search", "rotate keys", "--root", str(tmp_path), "--format", "json"]
+    assert main(args + ["--min-score", str(threshold)]) == 0
+    assert [hit["path"] for hit in json.loads(capsys.readouterr().out)] == ["strong.md"]
+    assert main(args + ["--min-score", "1000000"]) == 1
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == [] and captured.err == ""
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "nope"])
+def test_min_score_cli_rejects_invalid_values(capsys, value):
+    with pytest.raises(SystemExit) as raised:
+        main(["search", "needle", "--root", str(EXAMPLES), "--min-score", value])
+    assert raised.value.code == 2
+    assert "positive finite number" in capsys.readouterr().err
+
+
+def test_min_score_mcp_filters_and_returns_non_error_when_empty(tmp_path):
+    (tmp_path / "strong.md").write_text("# Rotate keys\nRotate keys safely.\n")
+    (tmp_path / "weak.md").write_text("# Guide\nManage keys.\n")
+    index = DocsIndex(tmp_path)
+    baseline = index.search("rotate keys")
+    threshold = (baseline[0][0] + baseline[1][0]) / 2
+    result = call(index, "search_docs", {"query": "rotate keys", "min_score": threshold})["result"]
+    assert not result["isError"]
+    assert "strong.md" in result["content"][0]["text"] and "weak.md" not in result["content"][0]["text"]
+    empty = call(index, "search_docs", {"query": "rotate keys", "min_score": 1000000})["result"]
+    assert empty["isError"] is False
+    assert empty["content"][0]["text"] == "No matching sections."
+    schema = TOOLS[0]["inputSchema"]
+    assert schema["properties"]["min_score"]["type"] == "number"
+    assert schema["properties"]["min_score"]["exclusiveMinimum"] == 0
+    assert "min_score" not in schema["required"]
+
+
+@pytest.mark.parametrize("value", [0, -1, float("nan"), float("inf"), True, "2", None])
+def test_min_score_mcp_rejects_invalid_values(index, value):
+    result = call(index, "search_docs", {"query": "keys", "min_score": value})["result"]
+    assert result["isError"] is True
+    assert "positive finite number" in result["content"][0]["text"]
+
+
 def test_cli_search_json(capsys):
     assert main(["search", "rotate keys", "--root", str(EXAMPLES), "--format", "json"]) == 0
     rows = json.loads(capsys.readouterr().out)

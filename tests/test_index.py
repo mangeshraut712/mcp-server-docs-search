@@ -9,6 +9,25 @@ from docs_search.index import DocsError, DocsIndex, iter_docs, snippet, split_se
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples" / "docs"
 
 
+def test_min_score_drops_weak_hits_and_keeps_equal_boundary(tmp_path):
+    (tmp_path / "strong.md").write_text("# Rotate keys\nRotate keys safely.\n")
+    (tmp_path / "weak.md").write_text("# Guide\nManage keys.\n")
+    index = DocsIndex(tmp_path)
+    baseline = index.search("rotate keys")
+    assert [section.path for _, section in baseline] == ["strong.md", "weak.md"]
+    threshold = (baseline[0][0] + baseline[1][0]) / 2
+    assert [section.path for _, section in index.search("rotate keys", min_score=threshold)] == ["strong.md"]
+    assert index.search("rotate keys", min_score=baseline[-1][0]) == baseline
+    assert index.search("rotate keys", min_score=None) == baseline
+    assert index.search("rotate keys", min_score=baseline[0][0] + 1) == []
+
+
+@pytest.mark.parametrize("value", [0, -1, float("nan"), float("inf"), True, "2", [], {}])
+def test_min_score_rejects_invalid_thresholds(tmp_path, value):
+    with pytest.raises(DocsError, match="positive finite number"):
+        DocsIndex(tmp_path).search("needle", min_score=value)
+
+
 def test_tokenize_keeps_identifiers_and_parts():
     toks = tokenize("Set max_tokens to v1.2 for the API")
     assert "max_tokens" in toks and "max" in toks and "tokens" in toks

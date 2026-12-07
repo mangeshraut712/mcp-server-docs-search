@@ -79,6 +79,17 @@ It works with both `--format text` and `--format json`. A glob that matches noth
 
 Use `--snippet-width` (default `160`) to control the maximum snippet length in both `--format text` and `--format json`.
 
+To drop weak hits, set a positive finite BM25 cutoff with `--min-score` (or
+`min_score` on `search_docs`). Scores equal to the threshold are kept; leaving
+it unset preserves the current results. Filtering uses the full score before
+display rounding. If every hit is filtered out, CLI search uses its normal
+no-match response (exit 1, or `[]` with `--format json`); MCP returns
+`No matching sections.` without an error.
+
+```bash
+mcp-server-docs-search search "api keys" --root ./docs --min-score 2.5
+```
+
 Read a whole doc, or just one section, from the terminal (same as the `read_doc` tool):
 
 ```bash
@@ -100,7 +111,7 @@ mcp-server-docs-search read guides/rate-limits.md --root ./docs --heading "Retry
 
 | Tool | Arguments | What it returns |
 | --- | --- | --- |
-| `search_docs` | `query`, `top_k` (default 5), `path_glob`, `snippet_width` (default 240) | Ranked sections: `path:start-end [Heading > Sub]`, score, snippet |
+| `search_docs` | `query`, `top_k` (default 5), `path_glob`, `snippet_width` (default 240), `min_score` (optional positive score) | Ranked sections: `path:start-end [Heading > Sub]`, score, snippet |
 | `read_doc` | `path`, optional `heading` | The whole doc, or one section by heading or `Parent > Child` breadcrumb |
 | `list_docs` | optional `path_glob` | Every indexed doc and its section headings |
 
