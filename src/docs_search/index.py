@@ -25,6 +25,8 @@ STOPWORDS = frozenset(
 _TOKEN = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*")
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_LIST_ITEM = re.compile(r"^( {0,3})(?:[-+*]|[0-9]{1,9}[.)])(?:( +)|$)")
+_THEMATIC_BREAK = re.compile(r"^ {0,3}(?P<marker>[-*_])(?: *(?P=marker)){2,} *$")
 _SETEXT = re.compile(r"^ {0,3}(=+|-+)\s*$")
 _RST_ADORNMENT = re.compile(rf"([{re.escape(punctuation)}])\1*")
 
@@ -47,6 +49,27 @@ def _next_fence(line: str, fence: tuple[str, int] | None) -> tuple[str, int] | N
     if marker[0] == char and len(marker) >= length and not tail.strip():
         return None
     return fence
+
+
+def _list_content(line: str, indents: list[int]) -> tuple[str, int]:
+    """Strip active list containers, retaining indented-code padding."""
+    expanded = line.expandtabs(4)
+    indent = len(expanded) - len(expanded.lstrip(" "))
+    if expanded.strip():
+        while indents and indent < indents[-1]:
+            indents.pop()
+    base = indents[-1] if indents else 0
+    content = expanded[base:]
+    while not _THEMATIC_BREAK.fullmatch(content):
+        marker = _LIST_ITEM.match(content)
+        if marker is None:
+            break
+        padding = len(marker.group(2) or "")
+        # More than four spaces after a marker start indented code, not extra list padding.
+        base += marker.end() - padding + (padding if 1 <= padding <= 4 else 1)
+        indents.append(base)
+        content = expanded[base:]
+    return content, base
 
 
 def tokenize(text: str) -> list[str]:
@@ -126,11 +149,26 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
     visible: list[str] = []
     fences: list[bool] = []
     fence = None
+    fence_base = 0
+    list_indents: list[int] = []
     in_comment = False
 
     for line in lines:
         # Inspect the original line once: stripping comments must not create a fence.
-        following = _next_fence(line, fence) if markdown_fences and not in_comment else fence
+        following = fence
+        if markdown_fences and not in_comment:
+            expanded = line.expandtabs(4)
+            indent = len(expanded) - len(expanded.lstrip(" "))
+            # A list-contained block cannot continue after leaving its list item.
+            if fence is not None and fence_base and expanded.strip() and indent < fence_base:
+                fence = None
+            if fence is None:
+                content, base = _list_content(line, list_indents)
+            else:
+                content, base = expanded[fence_base:], fence_base
+            following = _next_fence(content, fence)
+            if following is not None:
+                fence_base = base
         fenced = fence is not None or following is not None
         fence = following
         fences.append(fenced)

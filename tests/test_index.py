@@ -429,6 +429,60 @@ def test_rst_different_adornment_lengths_do_not_expose_comments(tmp_path):
     assert idx.read("guide.rst") == text
 
 
+@pytest.mark.parametrize("marker", ["-", "+", "*", "1.", "12)"])
+@pytest.mark.parametrize("extra_indent", [0, 1, 2, 3])
+def test_list_fence_indentation_is_relative_to_item(tmp_path, marker, extra_indent):
+    indent = " " * (len(marker) + 1)
+    text = (f"# Guide\n{marker} Example:\n{indent}```python\n{indent}hiddenneedle\n"
+            f"{indent}{' ' * extra_indent}```\nOutside proseword\n\n# Later\nlaterword\n")
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Guide"
+    assert idx.list_docs() == {"guide.md": ["Guide", "Later"]}
+    assert idx.read("guide.md", "Later") == "# Later\nlaterword"
+
+
+def test_nested_list_inline_fence_uses_the_nested_content_indent(tmp_path):
+    text = "# Guide\n- Outer:\n  10. ~~~\n      hiddenneedle\n         ~~~\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_unclosed_list_fence_ends_when_its_container_ends(tmp_path):
+    text = "# Guide\n- Example:\n  ```\n  hiddenneedle\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_thematic_break_is_not_a_list_container_for_indented_literals(tmp_path):
+    text = "# Guide\n- - -\n\n    ```\n    indentedneedle\n    ```\n\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("indentedneedle")
+    assert idx.search("proseword")
+
+
+def test_empty_list_marker_and_tab_indentation_keep_later_prose(tmp_path):
+    text = "# Guide\n-\n\t```\n\thiddenneedle\n\t```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_extra_list_marker_padding_remains_indented_code(tmp_path):
+    text = "# Guide\n-     ```\n      indentedneedle\n      ```\n\nOutside proseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("indentedneedle")
+    assert idx.search("proseword")
+
+
 def test_fenced_image_markup_is_preserved_without_contributing_tokens(tmp_path):
     text = "# Guide\nVisible context.\n```markdown\n![hiddenalt](hiddenpath.png)\n```\n"
     (tmp_path / "guide.md").write_text(text)
