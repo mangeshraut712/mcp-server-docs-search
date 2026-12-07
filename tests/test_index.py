@@ -444,7 +444,7 @@ def test_list_fence_indentation_is_relative_to_item(tmp_path, marker, extra_inde
 
 
 def test_nested_list_inline_fence_uses_the_nested_content_indent(tmp_path):
-    text = "# Guide\n- Outer:\n  10. ~~~\n      hiddenneedle\n         ~~~\n# Later\nproseword\n"
+    text = "# Guide\n- Outer:\n\n  10. ~~~\n      hiddenneedle\n         ~~~\n# Later\nproseword\n"
     (tmp_path / "guide.md").write_text(text)
     idx = DocsIndex(tmp_path)
     assert idx.search("hiddenneedle") == []
@@ -481,6 +481,57 @@ def test_extra_list_marker_padding_remains_indented_code(tmp_path):
     idx = DocsIndex(tmp_path)
     assert idx.search("indentedneedle")
     assert idx.search("proseword")
+
+
+@pytest.mark.parametrize("marker", ["-", "1.", "12)"])
+def test_lazy_list_paragraph_retains_fence_container(tmp_path, marker):
+    indent = " " * (len(marker) + 1)
+    text = (f"# Guide\n{marker} Example\ncontinued text\n{indent}```\n"
+            f"{indent}hiddenneedle\n{indent}  ```\n# Later\nproseword\n")
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+    assert idx.list_docs() == {"guide.md": ["Guide", "Later"]}
+    assert idx.read("guide.md", "Later") == "# Later\nproseword"
+
+
+@pytest.mark.parametrize("marker", ["2.", "0)", "003."])
+def test_non_one_ordered_marker_does_not_interrupt_root_paragraph(tmp_path, marker):
+    text = f"# Guide\nIntro paragraph\n{marker} Not a list\n   ```\nhiddenneedle\n```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+    assert idx.read("guide.md", "Later") == "# Later\nproseword"
+
+
+@pytest.mark.parametrize("prefix", ["Intro\n1. Example", "Intro\n\n2. Example", "1. First\n2. Example"])
+def test_valid_ordered_list_starts_and_siblings_still_open_containers(tmp_path, prefix):
+    text = f"# Guide\n{prefix}\n   ```\n   hiddenneedle\n     ```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+@pytest.mark.parametrize("prefix", ["- Outer\n  - Inner\ncontinued text", "- Example\n2. Not a new list"])
+def test_lazy_continuations_keep_the_existing_list_kind_and_depth(tmp_path, prefix):
+    width = 4 if "Inner" in prefix else 2
+    indent = " " * width
+    text = f"# Guide\n{prefix}\n{indent}```\n{indent}hiddenneedle\n{indent}  ```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_blank_line_ends_lazy_paragraph_continuation(tmp_path):
+    text = "# Guide\n- Example\n\ncontinued text\n  ```\nhiddenneedle\n```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
 
 
 def test_fenced_image_markup_is_preserved_without_contributing_tokens(tmp_path):

@@ -25,7 +25,7 @@ STOPWORDS = frozenset(
 _TOKEN = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*")
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-_LIST_ITEM = re.compile(r"^( {0,3})(?:[-+*]|[0-9]{1,9}[.)])(?:( +)|$)")
+_LIST_ITEM = re.compile(r"^( {0,3})([-+*]|([0-9]{1,9})[.)])(?:( +)|$)")
 _THEMATIC_BREAK = re.compile(r"^ {0,3}(?P<marker>[-*_])(?: *(?P=marker)){2,} *$")
 _SETEXT = re.compile(r"^ {0,3}(=+|-+)\s*$")
 _RST_ADORNMENT = re.compile(rf"([{re.escape(punctuation)}])\1*")
@@ -51,23 +51,63 @@ def _next_fence(line: str, fence: tuple[str, int] | None) -> tuple[str, int] | N
     return fence
 
 
-def _list_content(line: str, indents: list[int]) -> tuple[str, int]:
+@dataclass
+class _ListContainer:
+    content_indent: int
+    parent_indent: int
+    kind: str
+
+
+def _can_start_list(marker: re.Match[str], text: str, paragraph: bool,
+                    containers: list[_ListContainer], base: int) -> bool:
+    if not paragraph:
+        return True
+    kind = marker.group(2)[-1]
+    if any(item.parent_indent == base and item.kind == kind for item in containers):
+        return True  # A sibling item continues an existing list.
+    if not text[marker.end():].strip():
+        return False  # An empty item cannot interrupt a paragraph.
+    return marker.group(3) is None or int(marker.group(3)) == 1
+
+
+def _nonparagraph_block(text: str) -> bool:
+    return bool(_THEMATIC_BREAK.fullmatch(text)
+                or re.match(r"^ {0,3}(?:#{1,6}(?:\s|$)|>|<!--)", text)
+                or _next_fence(text, None) is not None)
+
+
+def _interrupts_paragraph(text: str, containers: list[_ListContainer], base: int) -> bool:
+    if _nonparagraph_block(text) or _SETEXT.fullmatch(text):
+        return True
+    marker = _LIST_ITEM.match(text)
+    return marker is not None and _can_start_list(marker, text, True, containers, base)
+
+
+def _list_content(line: str, containers: list[_ListContainer], paragraph: bool) -> tuple[str, int]:
     """Strip active list containers, retaining indented-code padding."""
     expanded = line.expandtabs(4)
     indent = len(expanded) - len(expanded.lstrip(" "))
+    previous = list(containers)
     if expanded.strip():
-        while indents and indent < indents[-1]:
-            indents.pop()
-    base = indents[-1] if indents else 0
+        if paragraph and containers and indent < containers[-1].content_indent:
+            base = next((item.content_indent for item in reversed(containers)
+                         if item.content_indent <= indent), 0)
+            if not _interrupts_paragraph(expanded[base:], previous, base):
+                return expanded, containers[-1].content_indent
+        while containers and indent < containers[-1].content_indent:
+            containers.pop()
+    base = containers[-1].content_indent if containers else 0
     content = expanded[base:]
     while not _THEMATIC_BREAK.fullmatch(content):
         marker = _LIST_ITEM.match(content)
-        if marker is None:
+        if marker is None or not _can_start_list(marker, content, paragraph, previous, base):
             break
-        padding = len(marker.group(2) or "")
+        parent = base
+        padding = len(marker.group(4) or "")
         # More than four spaces after a marker start indented code, not extra list padding.
         base += marker.end() - padding + (padding if 1 <= padding <= 4 else 1)
-        indents.append(base)
+        containers.append(_ListContainer(base, parent, marker.group(2)[-1]))
+        paragraph = False  # The new item's first block is not a paragraph continuation.
         content = expanded[base:]
     return content, base
 
@@ -150,12 +190,14 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
     fences: list[bool] = []
     fence = None
     fence_base = 0
-    list_indents: list[int] = []
+    list_containers: list[_ListContainer] = []
+    paragraph = False
     in_comment = False
 
     for line in lines:
         # Inspect the original line once: stripping comments must not create a fence.
         following = fence
+        content = line
         if markdown_fences and not in_comment:
             expanded = line.expandtabs(4)
             indent = len(expanded) - len(expanded.lstrip(" "))
@@ -163,7 +205,7 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
             if fence is not None and fence_base and expanded.strip() and indent < fence_base:
                 fence = None
             if fence is None:
-                content, base = _list_content(line, list_indents)
+                content, base = _list_content(line, list_containers, paragraph)
             else:
                 content, base = expanded[fence_base:], fence_base
             following = _next_fence(content, fence)
@@ -174,8 +216,10 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
         fences.append(fenced)
         if fenced:
             visible.append(line)
+            paragraph = False
             continue
         current = line
+        was_in_comment = in_comment
         # A line that is entirely inside a multi-line comment.
         while True:
             if in_comment:
@@ -197,6 +241,10 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
                 break
             current = current[:start] + current[end + 3 :]
         visible.append(current)
+        if current.strip():
+            paragraph = bool(content.strip()) and not _nonparagraph_block(content) and not _SETEXT.fullmatch(content)
+        elif not was_in_comment:
+            paragraph = False
 
     return visible, fences
 
