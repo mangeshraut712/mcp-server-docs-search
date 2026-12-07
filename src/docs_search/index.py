@@ -63,10 +63,96 @@ def _can_start_list(marker: re.Match[str], content_end: int, paragraph: bool,
     return marker.group(3) is None or int(marker.group(3)) == 1
 
 
+_HTML_RAW_START = re.compile(r"<(?:pre|script|style|textarea)(?=[ \t>]|$)", re.I)
+_HTML_RAW_END = re.compile(r"</(?:pre|script|style|textarea)>", re.I)
+_HTML_TAG_HEAD = re.compile(r"</?([A-Za-z][A-Za-z0-9-]*)")
+_HTML_ATTRIBUTE = re.compile(r"[A-Za-z_:][A-Za-z0-9_.:-]*")
+_HTML_SPACE = re.compile(r"[ \t]*")
+_HTML_VALUE = re.compile(r'''[^ \t\r\n"'=<>`]+''')
+_HTML_BLOCK_TAGS = frozenset(
+    "address article aside base basefont blockquote body caption center col colgroup dd details "
+    "dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 "
+    "head header hr html iframe legend li link main menu menuitem nav noframes ol optgroup option "
+    "p param search section summary table tbody td tfoot th thead title tr track ul".split()
+)
+
+
+def _complete_html_tag(text: str, head: re.Match[str]) -> bool:
+    """Read a standalone tag without backtracking across attribute suffixes."""
+    pos = head.end()
+    if text.startswith("</"):
+        return text[pos:].strip(" \t") == ">"
+    while pos < len(text):
+        before_space = pos
+        pos = _HTML_SPACE.match(text, pos).end()
+        closing = 2 if text.startswith("/>", pos) else 1 if text.startswith(">", pos) else 0
+        if closing:
+            return not text[pos + closing:].strip(" \t")
+        if pos == before_space:
+            return False
+        attribute = _HTML_ATTRIBUTE.match(text, pos)
+        if attribute is None:
+            return False
+        pos = attribute.end()
+        equals = _HTML_SPACE.match(text, pos).end()
+        if equals == len(text) or text[equals] != "=":
+            continue
+        pos = _HTML_SPACE.match(text, equals + 1).end()
+        if pos == len(text):
+            return False
+        if text[pos] in "\"'":
+            end = text.find(text[pos], pos + 1)
+            if end == -1:
+                return False
+            pos = end + 1
+        else:
+            value = _HTML_VALUE.match(text, pos)
+            if value is None:
+                return False
+            pos = value.end()
+    return False
+
+
+def _html_block_start(text: str, paragraph: bool) -> str | None:
+    """The HTML block's end condition; comments use the existing comment state."""
+    indent = 0
+    while indent < min(4, len(text)) and text[indent] == " ":
+        indent += 1
+    if indent == 4 or not text[indent:].startswith("<"):
+        return None
+    text = text[indent:]
+    if _HTML_RAW_START.match(text):
+        return "raw"
+    if text.startswith("<?"):
+        return "?>"
+    if text.startswith("<![CDATA["):
+        return "]]>"
+    if len(text) > 2 and text.startswith("<!") and text[2] in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz":
+        return ">"
+    head = _HTML_TAG_HEAD.match(text)
+    if head is None:
+        return None
+    tail = text[head.end():]
+    if head.group(1).lower() in _HTML_BLOCK_TAGS and (
+        not tail or tail[0] in " \t>" or tail.startswith("/>")
+    ):
+        return "blank"
+    return "blank" if not paragraph and _complete_html_tag(text, head) else None
+
+
+def _html_block_ended(text: str, end: str) -> bool:
+    if end == "raw":
+        return _HTML_RAW_END.search(text) is not None
+    if end == "blank":
+        return not text.strip()
+    return end in text
+
+
 def _nonparagraph_block(text: str) -> bool:
     return bool(_THEMATIC_BREAK.fullmatch(text)
                 or re.match(r"^ {0,3}(?:#{1,6}(?:\s|$)|>|<!--)", text)
-                or _next_fence(text, None) is not None)
+                or _next_fence(text, None) is not None
+                or _html_block_start(text, True) is not None)
 
 
 def _interrupts_paragraph(text: str, following_list: bool) -> bool:
@@ -76,7 +162,7 @@ def _interrupts_paragraph(text: str, following_list: bool) -> bool:
     return marker is not None and _can_start_list(marker, len(text.rstrip()), True, following_list)
 
 
-def _list_content(line: str, containers: list[int], paragraph: bool) -> tuple[str, int]:
+def _list_content(line: str, containers: list[int], paragraph: bool) -> tuple[str, int, bool]:
     """Strip active list containers, retaining indented-code padding."""
     expanded = line.expandtabs(4)
     indent = len(expanded) - len(expanded.lstrip(" "))
@@ -87,7 +173,7 @@ def _list_content(line: str, containers: list[int], paragraph: bool) -> tuple[st
         if paragraph and following_list:
             base = containers[retained - 1] if retained else 0
             if not _interrupts_paragraph(expanded[base:], following_list):
-                return expanded, containers[-1]
+                return expanded, containers[-1], paragraph
         del containers[retained:]
     base = containers[-1] if containers else 0
     content_end = len(expanded.rstrip())
@@ -110,7 +196,7 @@ def _list_content(line: str, containers: list[int], paragraph: bool) -> tuple[st
         base = marker.end() - padding + content_padding
         containers.append(base)
         paragraph = False  # The new item's first block is not a paragraph continuation.
-    return expanded[base:], base
+    return expanded[base:], base, paragraph
 
 
 def tokenize(text: str) -> list[str]:
@@ -191,6 +277,8 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
     fences: list[bool] = []
     fence = None
     fence_base = 0
+    html_end = None
+    html_base = 0
     list_containers: list[int] = []
     paragraph = False
     in_comment = False
@@ -199,19 +287,37 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
         # Inspect the original line once: stripping comments must not create a fence.
         following = fence
         content = line
-        if markdown_fences and not in_comment:
+        html_line = False
+        if markdown_fences:
             expanded = line.expandtabs(4)
             indent = len(expanded) - len(expanded.lstrip(" "))
-            # A list-contained block cannot continue after leaving its list item.
-            if fence is not None and fence_base and expanded.strip() and indent < fence_base:
-                fence = None
-            if fence is None:
-                content, base = _list_content(line, list_containers, paragraph)
-            else:
-                content, base = expanded[fence_base:], fence_base
-            following = _next_fence(content, fence)
-            if following is not None:
-                fence_base = base
+            if html_end is not None:
+                if html_base and expanded.strip() and indent < html_base:
+                    html_end = None  # The containing list item ended.
+                else:
+                    content = expanded[html_base:]
+                    html_line = True
+                    if _html_block_ended(content, html_end):
+                        html_end = None
+            if not html_line and not in_comment:
+                # A list-contained block cannot continue after leaving its list item.
+                if fence is not None and fence_base and expanded.strip() and indent < fence_base:
+                    fence = None
+                if fence is None:
+                    content, base, paragraph = _list_content(line, list_containers, paragraph)
+                    html_end = _html_block_start(content, paragraph)
+                else:
+                    content, base = expanded[fence_base:], fence_base
+                if html_end is not None:
+                    html_line = True
+                    html_base = base
+                    if _html_block_ended(content, html_end):
+                        html_end = None
+                    following = None
+                else:
+                    following = _next_fence(content, fence)
+                    if following is not None:
+                        fence_base = base
         fenced = fence is not None or following is not None
         fence = following
         fences.append(fenced)
@@ -244,7 +350,7 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
         visible.append(current)
         if current.strip():
             indented_code = not paragraph and content.startswith("    ")
-            paragraph = (bool(content.strip()) and not indented_code
+            paragraph = (bool(content.strip()) and not html_line and not indented_code
                          and not _nonparagraph_block(content) and not _SETEXT.fullmatch(content))
         elif not was_in_comment:
             paragraph = False

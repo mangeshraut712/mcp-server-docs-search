@@ -667,7 +667,7 @@ def test_deep_inline_list_avoids_rescanning_and_copying_suffixes(monkeypatch):
 
     monkeypatch.setattr(index, "_THEMATIC_BREAK", ThematicProbe())
     monkeypatch.setattr(index, "_LIST_ITEM", MarkerProbe())
-    content, base = index._list_content(source, [], False)
+    content, base, _ = index._list_content(source, [], False)
     assert content == "payload ---"
     assert base == 16000
     assert sum(scanned) <= len(source) * 2
@@ -696,7 +696,76 @@ def test_lazy_continuations_do_not_walk_or_copy_the_whole_list_stack():
     index._list_content("- " * 8000 + "item", containers, False)
     containers.visited = 0
     for _ in range(8000):
-        content, base = index._list_content("x", containers, True)
+        content, base, _ = index._list_content("x", containers, True)
         assert content == "x" and base == 16000
     assert len(containers) == 8000
     assert containers.visited < 8000 * 40
+
+
+@pytest.mark.parametrize(("opening", "closing"), [
+    ("<pre/>", "\n"), ("<script/>", "\n"),
+    ("<style/>", "\n"), ("<textarea/>", "\n"),
+    ("<pre>", "</pre>"), ("<script>", "</script>"),
+    ("<style>", "</style>"), ("<textarea>", "</textarea>"),
+    ('<PRE class="sample">', "</STYLE>"),
+    ("<?example", "?>"), ("<!DOCTYPE", ">"), ("<![CDATA[", "]]>"),
+    ("<div>", "</div>\n"), ("</table>", "\n"),
+    ('<widget data-note="a > b" disabled>', "</widget>\n"),
+    ("<widget a=example b='value' />", "\n"), ("</widget>", "\n"),
+])
+def test_raw_html_delimiters_do_not_hide_following_prose(tmp_path, opening, closing):
+    text = f"# Guide\n{opening}\n```python\nrawneedle\n{closing}\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("proseword")[0][1].heading == "Later"
+    assert idx.search("rawneedle")  # Raw HTML remains searchable; it is not a Markdown fence.
+    assert idx.list_docs() == {"guide.md": ["Guide", "Later"]}
+    assert idx.read("guide.md", "Later") == "# Later\nproseword"
+    assert idx.read("guide.md") == text
+
+
+@pytest.mark.parametrize("prefix", [
+    "Intro paragraph\n<widget>", "Intro paragraph\n<pre/>",
+    "Intro paragraph\n<script/>", "Intro paragraph\n<style/>",
+    "Intro paragraph\n<textarea/>",
+    '<widget broken="unterminated>',
+    "<prelude> inline text", "    <pre>",
+])
+def test_inline_or_invalid_html_does_not_suppress_real_fences(tmp_path, prefix):
+    text = f"# Guide\n{prefix}\n```python\nhiddenneedle\n```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_html_tags_inside_markdown_fences_do_not_leak_html_state(tmp_path):
+    text = "# Guide\n```html\n<pre>\nhiddenneedle\n```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.read("guide.md", "Later") == "# Later\nproseword"
+
+
+def test_list_contained_raw_html_ends_with_its_list_item(tmp_path):
+    text = "# Guide\n- <pre>\n  ```\n  rawneedle\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("rawneedle")
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_real_fence_after_one_line_raw_html_is_still_excluded(tmp_path):
+    text = "# Guide\n<pre></textarea>\n```python\nhiddenneedle\n```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_new_list_item_html_does_not_inherit_previous_paragraph_state(tmp_path):
+    text = "# Guide\n- First\n- <widget>\n  ```\n  rawneedle\n\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("rawneedle")
+    assert idx.search("proseword")[0][1].heading == "Later"
