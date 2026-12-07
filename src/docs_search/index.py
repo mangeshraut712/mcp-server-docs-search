@@ -10,6 +10,7 @@ import fnmatch
 import math
 import os
 import re
+from bisect import bisect_right
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -51,17 +52,11 @@ def _next_fence(line: str, fence: tuple[str, int] | None) -> tuple[str, int] | N
     return fence
 
 
-@dataclass
-class _ListContainer:
-    content_indent: int
-    parent_indent: int
-
-
 def _can_start_list(marker: re.Match[str], content_end: int, paragraph: bool,
-                    containers: list[_ListContainer], base: int) -> bool:
+                    following_list: bool) -> bool:
     if not paragraph:
         return True
-    if any(item.parent_indent == base for item in containers):
+    if following_list:
         return True  # A new list may follow an item, including a different marker kind.
     if marker.end() >= content_end:
         return False  # An empty item cannot interrupt a paragraph.
@@ -74,27 +69,27 @@ def _nonparagraph_block(text: str) -> bool:
                 or _next_fence(text, None) is not None)
 
 
-def _interrupts_paragraph(text: str, containers: list[_ListContainer], base: int) -> bool:
+def _interrupts_paragraph(text: str, following_list: bool) -> bool:
     if _nonparagraph_block(text) or _SETEXT.fullmatch(text):
         return True
     marker = _LIST_ITEM.match(text)
-    return marker is not None and _can_start_list(marker, len(text.rstrip()), True, containers, base)
+    return marker is not None and _can_start_list(marker, len(text.rstrip()), True, following_list)
 
 
-def _list_content(line: str, containers: list[_ListContainer], paragraph: bool) -> tuple[str, int]:
+def _list_content(line: str, containers: list[int], paragraph: bool) -> tuple[str, int]:
     """Strip active list containers, retaining indented-code padding."""
     expanded = line.expandtabs(4)
     indent = len(expanded) - len(expanded.lstrip(" "))
-    previous = list(containers)
+    following_list = False
     if expanded.strip():
-        if paragraph and containers and indent < containers[-1].content_indent:
-            base = next((item.content_indent for item in reversed(containers)
-                         if item.content_indent <= indent), 0)
-            if not _interrupts_paragraph(expanded[base:], previous, base):
-                return expanded, containers[-1].content_indent
-        while containers and indent < containers[-1].content_indent:
-            containers.pop()
-    base = containers[-1].content_indent if containers else 0
+        retained = bisect_right(containers, indent)
+        following_list = retained < len(containers)
+        if paragraph and following_list:
+            base = containers[retained - 1] if retained else 0
+            if not _interrupts_paragraph(expanded[base:], following_list):
+                return expanded, containers[-1]
+        del containers[retained:]
+    base = containers[-1] if containers else 0
     content_end = len(expanded.rstrip())
     # Only the final run of one marker and spaces can be a thematic break.
     # Find it once rather than scanning every remaining nested-list suffix.
@@ -107,14 +102,13 @@ def _list_content(line: str, containers: list[_ListContainer], paragraph: bool) 
         if base >= thematic_start and _THEMATIC_BREAK.fullmatch(expanded, base):
             break
         marker = _LIST_ITEM.match(expanded, base)
-        if marker is None or not _can_start_list(marker, content_end, paragraph, previous, base):
+        if marker is None or not _can_start_list(marker, content_end, paragraph, following_list):
             break
-        parent = base
         padding = len(marker.group(4) or "")
         # Empty items and padding over four spaces use one space of list indentation.
         content_padding = padding if marker.end() < content_end and 1 <= padding <= 4 else 1
         base = marker.end() - padding + content_padding
-        containers.append(_ListContainer(base, parent))
+        containers.append(base)
         paragraph = False  # The new item's first block is not a paragraph continuation.
     return expanded[base:], base
 
@@ -197,7 +191,7 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
     fences: list[bool] = []
     fence = None
     fence_base = 0
-    list_containers: list[_ListContainer] = []
+    list_containers: list[int] = []
     paragraph = False
     in_comment = False
 

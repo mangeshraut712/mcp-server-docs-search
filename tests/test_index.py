@@ -672,3 +672,31 @@ def test_deep_inline_list_avoids_rescanning_and_copying_suffixes(monkeypatch):
     assert base == 16000
     assert sum(scanned) <= len(source) * 2
     assert all(text is inputs[0] for text in inputs)
+
+
+def test_lazy_continuations_do_not_walk_or_copy_the_whole_list_stack():
+    import docs_search.index as index
+
+    class CountingStack(list):
+        visited = 0
+
+        def __iter__(self):
+            self.visited += len(self)
+            return super().__iter__()
+
+        def __reversed__(self):
+            self.visited += len(self)
+            return super().__reversed__()
+
+        def __getitem__(self, key):
+            self.visited += 1
+            return super().__getitem__(key)
+
+    containers = CountingStack()
+    index._list_content("- " * 8000 + "item", containers, False)
+    containers.visited = 0
+    for _ in range(8000):
+        content, base = index._list_content("x", containers, True)
+        assert content == "x" and base == 16000
+    assert len(containers) == 8000
+    assert containers.visited < 8000 * 40
