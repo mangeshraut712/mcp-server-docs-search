@@ -389,6 +389,27 @@ def test_image_alt_expansion_does_not_create_a_scoring_fence(tmp_path):
     assert idx.search("proseword")[0][1].heading == "Guide"
 
 
+@pytest.mark.parametrize("marker", ["~", "`"])
+def test_rst_adornments_do_not_mask_section_prose(tmp_path, marker):
+    text = f"Guide\n{marker * 5}\nFirstneedle text.\n\nSecond\n{marker * 6}\nSecondneedle text.\n"
+    (tmp_path / "guide.rst").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("firstneedle")[0][1].heading == "Guide"
+    assert idx.search("secondneedle")[0][1].heading == "Second"
+    assert idx.read("guide.rst") == text
+
+
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+def test_front_matter_fences_cannot_hide_document_body(tmp_path, fence):
+    text = f"---\nexample: |\n  {fence}\n---\n# Guide\nVisible needle\n<!-- hiddenword -->\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("needle")[0][1].heading == "Guide"
+    assert idx.search("hiddenword") == []
+    assert idx.search("example") == []
+    assert idx.read("guide.md") == text
+
+
 def test_fenced_image_markup_is_preserved_without_contributing_tokens(tmp_path):
     text = "# Guide\nVisible context.\n```markdown\n![hiddenalt](hiddenpath.png)\n```\n"
     (tmp_path / "guide.md").write_text(text)

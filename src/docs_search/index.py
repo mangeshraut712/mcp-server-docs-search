@@ -221,10 +221,12 @@ def split_sections(path: str, text: str) -> list[Section]:
     # Strip HTML comments, then (for Markdown) expand image alt text.
     # Each step keeps one output line per source line, so start/end line
     # numbers cannot shift, and DocsIndex.read still slices the raw file.
-    visible = _strip_html_comments(lines)
+    # Skipped metadata must not carry comment or fence state into the body.
+    visible = _strip_html_comments([""] * body_start + lines[body_start:])
     display = _expand_image_alt_text(visible) if is_markdown else visible
     # Detect fences before section trimming can remove significant indentation.
-    scoring = _scoring_lines(visible, display)
+    # Tilde/backtick adornments are valid reStructuredText headings, not fences.
+    scoring = display if is_rst else _scoring_lines(visible, display)
 
 
     headings = (
