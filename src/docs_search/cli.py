@@ -4,12 +4,23 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
 from . import __version__
 from .index import DocsError, DocsIndex, snippet
 from .server import serve
+
+
+def _positive_score(raw: str) -> float:
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("min-score must be a positive finite number") from exc
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError("min-score must be a positive finite number")
+    return value
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -24,6 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--root", default=".")
     q.add_argument("--exclude", action="append", default=None)
     q.add_argument("-k", "--top-k", type=int, default=5)
+    q.add_argument("--min-score", type=_positive_score, default=None, help="Keep hits at or above this positive BM25 score (default: no cutoff)")
     q.add_argument("--path-glob", default=None, help="Only search docs matching this glob, e.g. 'guides/*' (default: search everything)")
     q.add_argument("--format", choices=["text", "json"], default="text", help="Output format (default: text)")
     q.add_argument("--snippet-width", type=int, default=160, help="Maximum snippet width in characters (default: 160)")
@@ -72,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.snippet_width <= 0:
             print("error: --snippet-width must be a positive integer", file=sys.stderr)
             return 2
-        hits = index.search(args.query, args.top_k, args.path_glob)
+        hits = index.search(args.query, args.top_k, args.path_glob, min_score=args.min_score)
         if args.format == "json":
             print(json.dumps(
                 [
