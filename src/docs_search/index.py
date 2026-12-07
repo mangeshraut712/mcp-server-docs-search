@@ -25,8 +25,8 @@ STOPWORDS = frozenset(
 _TOKEN = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*")
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-_LIST_ITEM = re.compile(r"^( {0,3})([-+*]|([0-9]{1,9})[.)])(?:( +)|$)")
-_THEMATIC_BREAK = re.compile(r"^ {0,3}(?P<marker>[-*_])(?: *(?P=marker)){2,} *$")
+_LIST_ITEM = re.compile(r"( {0,3})([-+*]|([0-9]{1,9})[.)])(?:( +)|$)")
+_THEMATIC_BREAK = re.compile(r" {0,3}(?P<marker>[-*_])(?: *(?P=marker)){2,} *$")
 _SETEXT = re.compile(r"^ {0,3}(=+|-+)\s*$")
 _RST_ADORNMENT = re.compile(rf"([{re.escape(punctuation)}])\1*")
 
@@ -55,17 +55,15 @@ def _next_fence(line: str, fence: tuple[str, int] | None) -> tuple[str, int] | N
 class _ListContainer:
     content_indent: int
     parent_indent: int
-    kind: str
 
 
-def _can_start_list(marker: re.Match[str], text: str, paragraph: bool,
+def _can_start_list(marker: re.Match[str], content_end: int, paragraph: bool,
                     containers: list[_ListContainer], base: int) -> bool:
     if not paragraph:
         return True
-    kind = marker.group(2)[-1]
-    if any(item.parent_indent == base and item.kind == kind for item in containers):
-        return True  # A sibling item continues an existing list.
-    if not text[marker.end():].strip():
+    if any(item.parent_indent == base for item in containers):
+        return True  # A new list may follow an item, including a different marker kind.
+    if marker.end() >= content_end:
         return False  # An empty item cannot interrupt a paragraph.
     return marker.group(3) is None or int(marker.group(3)) == 1
 
@@ -80,7 +78,7 @@ def _interrupts_paragraph(text: str, containers: list[_ListContainer], base: int
     if _nonparagraph_block(text) or _SETEXT.fullmatch(text):
         return True
     marker = _LIST_ITEM.match(text)
-    return marker is not None and _can_start_list(marker, text, True, containers, base)
+    return marker is not None and _can_start_list(marker, len(text.rstrip()), True, containers, base)
 
 
 def _list_content(line: str, containers: list[_ListContainer], paragraph: bool) -> tuple[str, int]:
@@ -97,20 +95,28 @@ def _list_content(line: str, containers: list[_ListContainer], paragraph: bool) 
         while containers and indent < containers[-1].content_indent:
             containers.pop()
     base = containers[-1].content_indent if containers else 0
-    content = expanded[base:]
-    while not _THEMATIC_BREAK.fullmatch(content):
-        marker = _LIST_ITEM.match(content)
-        if marker is None or not _can_start_list(marker, content, paragraph, previous, base):
+    content_end = len(expanded.rstrip())
+    # Only the final run of one marker and spaces can be a thematic break.
+    # Find it once rather than scanning every remaining nested-list suffix.
+    thematic_start = len(expanded)
+    tail_marker = expanded.rstrip(" ")[-1:]
+    if tail_marker in ("-", "*", "_"):
+        while thematic_start and expanded[thematic_start - 1] in (" ", tail_marker):
+            thematic_start -= 1
+    while True:
+        if base >= thematic_start and _THEMATIC_BREAK.fullmatch(expanded, base):
+            break
+        marker = _LIST_ITEM.match(expanded, base)
+        if marker is None or not _can_start_list(marker, content_end, paragraph, previous, base):
             break
         parent = base
         padding = len(marker.group(4) or "")
-        # More than four spaces after a marker start indented code, not extra list padding.
-        content_padding = padding if content[marker.end():].strip() and 1 <= padding <= 4 else 1
-        base += marker.end() - padding + content_padding
-        containers.append(_ListContainer(base, parent, marker.group(2)[-1]))
+        # Empty items and padding over four spaces use one space of list indentation.
+        content_padding = padding if marker.end() < content_end and 1 <= padding <= 4 else 1
+        base = marker.end() - padding + content_padding
+        containers.append(_ListContainer(base, parent))
         paragraph = False  # The new item's first block is not a paragraph continuation.
-        content = expanded[base:]
-    return content, base
+    return expanded[base:], base
 
 
 def tokenize(text: str) -> list[str]:

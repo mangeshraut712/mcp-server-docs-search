@@ -515,7 +515,7 @@ def test_valid_ordered_list_starts_and_siblings_still_open_containers(tmp_path, 
     assert idx.search("proseword")[0][1].heading == "Later"
 
 
-@pytest.mark.parametrize("prefix", ["- Outer\n  - Inner\ncontinued text", "- Example\n2. Not a new list"])
+@pytest.mark.parametrize("prefix", ["- Outer\n  - Inner\ncontinued text"])
 def test_lazy_continuations_keep_the_existing_list_kind_and_depth(tmp_path, prefix):
     width = 4 if "Inner" in prefix else 2
     indent = " " * width
@@ -634,3 +634,41 @@ def test_empty_list_trailing_spaces_do_not_change_content_indent(tmp_path, paddi
     assert idx.search("proseword")[0][1].heading == "Later"
     assert idx.list_docs() == {"guide.md": ["Guide", "Later"]}
     assert idx.read("guide.md", "Later") == "# Later\nproseword"
+
+
+@pytest.mark.parametrize("prefix", ["  - First", "- First", "1) First", "  1. First"])
+def test_non_one_ordered_list_can_follow_another_list_kind(tmp_path, prefix):
+    text = f"# Guide\n{prefix}\n2. Example\n   ```\n   hiddenneedle\n     ```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+    assert idx.list_docs() == {"guide.md": ["Guide", "Later"]}
+    assert idx.read("guide.md", "Later") == "# Later\nproseword"
+
+
+def test_deep_inline_list_avoids_rescanning_and_copying_suffixes(monkeypatch):
+    import docs_search.index as index
+    source = "- " * 8000 + "payload ---"
+    thematic = index._THEMATIC_BREAK
+    markers = index._LIST_ITEM
+    scanned = []
+    inputs = []
+
+    class ThematicProbe:
+        def fullmatch(self, text, pos=0):
+            scanned.append(len(text) - pos)
+            return thematic.fullmatch(text, pos)
+
+    class MarkerProbe:
+        def match(self, text, pos=0):
+            inputs.append(text)
+            return markers.match(text, pos)
+
+    monkeypatch.setattr(index, "_THEMATIC_BREAK", ThematicProbe())
+    monkeypatch.setattr(index, "_LIST_ITEM", MarkerProbe())
+    content, base = index._list_content(source, [], False)
+    assert content == "payload ---"
+    assert base == 16000
+    assert sum(scanned) <= len(source) * 2
+    assert all(text is inputs[0] for text in inputs)
