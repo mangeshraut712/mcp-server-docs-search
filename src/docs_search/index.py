@@ -24,13 +24,42 @@ STOPWORDS = frozenset(
 )
 _TOKEN = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*")
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
-_FENCE = re.compile(r"^\s*(```|~~~)")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _SETEXT = re.compile(r"^ {0,3}(=+|-+)\s*$")
 _RST_ADORNMENT = re.compile(rf"([{re.escape(punctuation)}])\1*")
 
 
 class DocsError(Exception):
     """Expected, user-facing problem (bad path, escape attempt, unknown doc)."""
+
+
+def _next_fence(line: str, fence: tuple[str, int] | None) -> tuple[str, int] | None:
+    match = _FENCE.match(line)
+    if not match:
+        return fence
+    marker, tail = match.groups()
+    if fence is None:
+        # Backtick info strings cannot themselves contain backticks.
+        if marker[0] == "`" and "`" in tail:
+            return None
+        return marker[0], len(marker)
+    char, length = fence
+    if marker[0] == char and len(marker) >= length and not tail.strip():
+        return None
+    return fence
+
+
+def _fenced_lines(lines: list[str]) -> Iterator[bool]:
+    """Include both markers; an unclosed fence extends to the end."""
+    fence = None
+    for line in lines:
+        following = _next_fence(line, fence)
+        yield fence is not None or following is not None
+        fence = following
+
+
+def _scoring_lines(source: list[str], display: list[str]) -> list[str]:
+    return ["" if fenced else line for line, fenced in zip(display, _fenced_lines(source))]
 
 
 def tokenize(text: str) -> list[str]:
@@ -54,19 +83,14 @@ class Section:
     text: str
     tf: Counter = field(default_factory=Counter, repr=False)
     length: int = 0
+    _search_text: str = field(default="", repr=False)
 
 
 def _markdown_headings(
     lines: list[str], allow_setext: bool = True
 ) -> Iterator[tuple[int, int, str, int]]:
-    in_fence = False
-
-    for i, line in enumerate(lines):
-        if _FENCE.match(line):
-            in_fence = not in_fence
-            continue
-
-        if in_fence:
+    for i, (line, fenced) in enumerate(zip(lines, _fenced_lines(lines))):
+        if fenced:
             continue
 
         # Existing ATX headings: # Heading
@@ -108,12 +132,12 @@ def _strip_html_comments(lines: list[str]) -> list[str]:
     """Remove ``<!-- ... -->`` spans, keeping one output line per input line.
 
     Line numbers therefore still match the source file. Comments inside
-    fenced code blocks are left untouched so code stays searchable, and
+    fenced code blocks are left untouched for display and reading, and
     fence markers inside a comment are comment content, not a fence.
     An unclosed comment blanks the rest of the file.
     """
     visible: list[str] = []
-    in_fence = False
+    fence = None
     in_comment = False
 
     for line in lines:
@@ -129,10 +153,9 @@ def _strip_html_comments(lines: list[str]) -> list[str]:
                 current = current[end + 3 :]
                 # Anything after the closing marker is normal text again.
                 continue
-            if _FENCE.match(current):
-                in_fence = not in_fence
-                break
-            if in_fence:
+            following = _next_fence(current, fence)
+            if fence is not None or following is not None:
+                fence = following
                 break
             start = current.find("<!--")
             if start == -1:
@@ -167,21 +190,13 @@ def _expand_image_alt_text(lines: list[str]) -> list[str]:
 
     One output line per input line, so line numbers still match the source
     file. Only the alt text (and title) become searchable words; the image
-    path itself is not indexed. Inside fenced code blocks the markup is
-    dropped instead of expanded: the raw ``![alt](url)`` text would
-    otherwise leak the alt words into the index, so a code example showing
-    image syntax must not match. The rest of the fenced code is left
-    untouched and stays searchable as before.
+    path itself is not indexed. Fenced code is preserved for display;
+    the scoring pass excludes it entirely.
     """
     expanded: list[str] = []
-    in_fence = False
-    for line in lines:
-        if _FENCE.match(line):
-            in_fence = not in_fence
+    for line, fenced in zip(lines, _fenced_lines(lines)):
+        if fenced:
             expanded.append(line)
-            continue
-        if in_fence:
-            expanded.append(_IMAGE.sub("", line))
             continue
         expanded.append(_IMAGE.sub(_image_replacement, line))
     return expanded
@@ -208,6 +223,8 @@ def split_sections(path: str, text: str) -> list[Section]:
     # numbers cannot shift, and DocsIndex.read still slices the raw file.
     visible = _strip_html_comments(lines)
     display = _expand_image_alt_text(visible) if is_markdown else visible
+    # Detect fences before section trimming can remove significant indentation.
+    scoring = _scoring_lines(visible, display)
 
 
     headings = (
@@ -220,7 +237,8 @@ def split_sections(path: str, text: str) -> list[Section]:
     def flush(end: int) -> None:
         body = "\n".join(display[body_start:end]).strip()
         if body or cur_heading:
-            sections.append(Section(path, cur_heading, cur_start + 1, end, body))
+            sections.append(Section(path, cur_heading, cur_start + 1, end, body,
+                                    _search_text="\n".join(scoring[body_start:end])))
 
     for i, level, title, heading_lines in headings:
         if i < body_start:
@@ -299,7 +317,7 @@ class DocsIndex:
         for rel, _, _ in sig:
             text = (self.root / rel).read_text(encoding="utf-8", errors="replace")
             for sec in split_sections(rel, text):
-                toks = tokenize(sec.text) + tokenize(sec.heading) * self.HEADING_WEIGHT + tokenize(Path(rel).stem)
+                toks = tokenize(sec._search_text) + tokenize(sec.heading) * self.HEADING_WEIGHT + tokenize(Path(rel).stem)
                 sec.tf = Counter(toks)
                 sec.length = len(toks)
                 sections.append(sec)

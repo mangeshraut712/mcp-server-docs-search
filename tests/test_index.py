@@ -305,7 +305,7 @@ def test_search_strips_multiline_html_comment_keeps_line_numbers(tmp_path):
     assert "multi-line-secret" not in sec.text
 
 
-def test_search_keeps_html_comment_inside_code_fence(tmp_path):
+def test_search_omits_fenced_comment_but_preserves_section_and_read(tmp_path):
     text = (
         "# Guide\n"
         "```\n"
@@ -316,8 +316,85 @@ def test_search_keeps_html_comment_inside_code_fence(tmp_path):
     (tmp_path / "guide.md").write_text(text)
     idx = DocsIndex(tmp_path)
 
-    sec = idx.search("fence-secret")[0][1]
+    assert idx.search("fence-secret") == []
+    sec = idx.search("visible")[0][1]
     assert "fence-secret" in sec.text
+    assert idx.read("guide.md") == text
+
+
+@pytest.mark.parametrize("fence", ["```python", "~~~python", "````python", "~~~~python"])
+def test_code_only_terms_do_not_outrank_prose_and_read_is_unchanged(tmp_path, fence):
+    closing = fence.removesuffix("python")
+    text = f"# Example\nVisible context.\n{fence}\n" + "needle " * 100 + f"\n{closing}\n"
+    (tmp_path / "example.md").write_text(text)
+    (tmp_path / "answer.md").write_text("# Answer\nThe needle setting controls retries.\n")
+    idx = DocsIndex(tmp_path)
+
+    assert [sec.path for _, sec in idx.search("needle")] == ["answer.md"]
+    section = next(sec for sec in idx.sections if sec.path == "example.md")
+    assert "needle " * 100 in section.text
+    assert section.tf["needle"] == 0
+    assert section.tf["python"] == 0
+    assert idx.read("example.md") == text
+    assert idx.read("example.md", "Example") == text.rstrip("\n")
+    assert (section.start_line, section.end_line) == (1, 5)
+
+
+@pytest.mark.parametrize("opening,inner", [("````", "```"), ("```", "~~~"), ("~~~", "```")])
+def test_shorter_or_other_fences_do_not_end_a_code_block(tmp_path, opening, inner):
+    text = f"# Guide\n{opening}\n{inner}\n# bogusneedle\ncodeword\n{opening}\nProseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("bogusneedle") == []
+    assert idx.search("codeword") == []
+    assert idx.search("proseword")[0][1].heading == "Guide"
+    assert idx.read("guide.md", "Guide") == text.rstrip("\n")
+
+
+def test_unclosed_fence_hides_remaining_tokens_but_not_read_content(tmp_path):
+    text = "# Guide\nProseword\n```text\nhiddenword\n# Not a heading\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenword") == []
+    assert idx.search("proseword")[0][1].heading == "Guide"
+    assert idx.read("guide.md") == text
+
+
+def test_longer_closer_ends_the_fence_but_trailing_text_does_not(tmp_path):
+    text = "# Guide\n```python\n``` not a closer\nhiddenword\n````  \nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenword") == []
+    assert idx.search("proseword")[0][1].heading == "Guide"
+
+
+def test_unfenced_indented_code_is_still_searchable(tmp_path):
+    (tmp_path / "guide.md").write_text("# Guide\n\n    indentedword\n")
+    assert DocsIndex(tmp_path).search("indentedword")[0][1].heading == "Guide"
+
+
+def test_section_trimming_does_not_turn_indented_backticks_into_a_fence(tmp_path):
+    text = "# Guide\n\n    ```\n    indentedneedle\n    ```\n\nVisible proseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("indentedneedle")[0][1].heading == "Guide"
+    assert idx.search("proseword")[0][1].heading == "Guide"
+    assert idx.read("guide.md") == text
+
+
+def test_image_alt_expansion_does_not_create_a_scoring_fence(tmp_path):
+    (tmp_path / "guide.md").write_text("# Guide\n![~~~ diagramword](diagram.png)\nVisible proseword\n")
+    idx = DocsIndex(tmp_path)
+    assert idx.search("diagramword")[0][1].heading == "Guide"
+    assert idx.search("proseword")[0][1].heading == "Guide"
+
+
+def test_fenced_image_markup_is_preserved_without_contributing_tokens(tmp_path):
+    text = "# Guide\nVisible context.\n```markdown\n![hiddenalt](hiddenpath.png)\n```\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenalt hiddenpath") == []
+    assert "![hiddenalt](hiddenpath.png)" in idx.search("visible")[0][1].text
 
 
 def test_split_sections_strips_inline_html_comment():
