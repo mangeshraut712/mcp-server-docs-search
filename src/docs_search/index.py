@@ -245,6 +245,16 @@ def resolve_inside(root: Path, rel: str) -> Path:
 
 def iter_docs(root: Path, exclude: list[str] | None = None) -> list[str]:
     root = root.resolve()
+    if root.is_file():
+        name = root.name
+        if not name.lower().endswith(DOC_EXTENSIONS):
+            return []
+        if exclude and any(fnmatch.fnmatch(name, g) for g in exclude):
+            return []
+        try:
+            return [name] if root.stat().st_size <= MAX_FILE_BYTES else []
+        except OSError:
+            return []
     found: list[str] = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".") and not d.endswith(".egg-info"))
@@ -274,8 +284,14 @@ class DocsIndex:
 
     def __init__(self, root: Path, exclude: list[str] | None = None) -> None:
         self.root = root.resolve()
-        if not self.root.is_dir():
-            raise DocsError(f"docs root is not a directory: {root}")
+        if not self.root.exists():
+            raise DocsError(f"docs root does not exist: {root}")
+        self._single_file = self.root.is_file()
+        if self._single_file and not self.root.name.lower().endswith(DOC_EXTENSIONS):
+            raise DocsError(f"unsupported documentation file type: {root}")
+        if not self._single_file and not self.root.is_dir():
+            raise DocsError(f"docs root is not a file or directory: {root}")
+        self._base = self.root.parent if self._single_file else self.root
         self.exclude = exclude or []
         self.sections: list[Section] = []
         self.df: Counter = Counter()
@@ -284,9 +300,15 @@ class DocsIndex:
         self.refresh()
 
     def _current_signature(self) -> tuple:
+        # A selected file must not silently become a directory root or follow a new symlink.
+        if self._single_file:
+            if not self.root.is_file() or self.root.is_symlink():
+                return ()
+        elif not self.root.is_dir():
+            return ()
         sig = []
         for rel in iter_docs(self.root, self.exclude):
-            st = (self.root / rel).stat()
+            st = (self._base / rel).stat()
             sig.append((rel, st.st_mtime_ns, st.st_size))
         return tuple(sig)
 
@@ -297,7 +319,7 @@ class DocsIndex:
             return False
         sections: list[Section] = []
         for rel, _, _ in sig:
-            text = (self.root / rel).read_text(encoding="utf-8", errors="replace")
+            text = (self._base / rel).read_text(encoding="utf-8", errors="replace")
             for sec in split_sections(rel, text):
                 toks = tokenize(sec.text) + tokenize(sec.heading) * self.HEADING_WEIGHT + tokenize(Path(rel).stem)
                 sec.tf = Counter(toks)
@@ -351,7 +373,9 @@ class DocsIndex:
         return scored[: max(1, top_k)]
 
     def read(self, rel: str, heading: str | None = None) -> str:
-        target = resolve_inside(self.root, rel)
+        target = resolve_inside(self._base, rel)
+        if self._single_file and target != self.root:
+            raise DocsError(f"path is outside the selected docs file: {rel!r}")
         if not target.is_file():
             raise DocsError(f"no such doc: {rel!r}")
         text = target.read_text(encoding="utf-8", errors="replace")

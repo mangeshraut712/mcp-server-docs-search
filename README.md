@@ -88,6 +88,19 @@ mcp-server-docs-search read guides/rate-limits.md --root ./docs --heading "Retry
 
 `--heading` takes a section heading or a `Parent > Child` breadcrumb. A missing doc or heading prints `error: ...` and exits with code 2.
 
+`--root` also accepts one supported documentation file (`.md`, `.mdx`,
+`.markdown`, `.rst`, or `.txt`). Only that file is indexed; result paths and
+`read` arguments use its basename. Sibling files cannot be read through this
+root. The same size and `--exclude` filters apply as for a directory root.
+Missing roots and unsupported file types produce a clear error (exit code 2).
+
+```bash
+mcp-server-docs-search search "api keys" --root ./docs/guide.md
+mcp-server-docs-search list --root ./docs/guide.md
+mcp-server-docs-search read guide.md --root ./docs/guide.md
+mcp-server-docs-search serve --root ./docs/guide.md
+```
+
 
 `read_doc` over stdio, fetching just one section:
 

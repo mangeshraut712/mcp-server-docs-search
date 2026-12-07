@@ -13,6 +13,43 @@ from docs_search.server import TOOLS, handle, serve
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples" / "docs"
 
 
+def test_single_file_root_cli_search_list_and_read(tmp_path, capsys):
+    selected = tmp_path / "guide.md"
+    text = "# Guide\nSelectedneedle\n"
+    selected.write_text(text)
+    (tmp_path / "sibling.md").write_text("# Sibling\nOtherneedle\n")
+    assert main(["search", "selectedneedle", "--root", str(selected), "--format", "json"]) == 0
+    assert [hit["path"] for hit in json.loads(capsys.readouterr().out)] == ["guide.md"]
+    assert main(["list", "--root", str(selected), "--format", "json"]) == 0
+    assert json.loads(capsys.readouterr().out) == [{"path": "guide.md", "headings": ["Guide"]}]
+    assert main(["read", "guide.md", "--root", str(selected), "--heading", "Guide"]) == 0
+    assert capsys.readouterr().out == text
+    assert main(["read", "sibling.md", "--root", str(selected)]) == 2
+    assert "selected" in capsys.readouterr().err
+
+
+def test_single_file_root_mcp_stdio_tools(tmp_path):
+    selected = tmp_path / "guide.md"
+    selected.write_text("# Guide\nSelectedneedle\n")
+    (tmp_path / "sibling.md").write_text("otherneedle")
+    messages = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "search_docs", "arguments": {"query": "selectedneedle"}}},
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_docs", "arguments": {}}},
+        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "read_doc", "arguments": {"path": "guide.md"}}},
+        {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "read_doc", "arguments": {"path": "sibling.md"}}},
+    ]
+    run = subprocess.run([sys.executable, "-m", "docs_search", "serve", "--root", str(selected)],
+                         input="".join(json.dumps(message) + "\n" for message in messages),
+                         capture_output=True, text=True, timeout=10, check=True)
+    rows = [json.loads(line) for line in run.stdout.splitlines()]
+    assert len(rows) == 5
+    assert "guide.md" in rows[1]["result"]["content"][0]["text"]
+    assert rows[2]["result"]["content"][0]["text"] == "guide.md\n  - Guide"
+    assert rows[3]["result"]["content"][0]["text"] == selected.read_text()
+    assert rows[4]["result"]["isError"] is True
+
+
 @pytest.fixture()
 def index():
     return DocsIndex(EXAMPLES)

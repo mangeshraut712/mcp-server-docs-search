@@ -9,6 +9,72 @@ from docs_search.index import DocsError, DocsIndex, iter_docs, snippet, split_se
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples" / "docs"
 
 
+@pytest.mark.parametrize("extension", [".md", ".mdx", ".markdown", ".rst", ".txt", ".MD"])
+def test_single_file_root_indexes_only_selected_document(tmp_path, extension):
+    selected = tmp_path / f"guide{extension}"
+    text = "# Guide\nSelectedneedle\n"
+    selected.write_text(text)
+    (tmp_path / "sibling.md").write_text("# Sibling\nOtherneedle\n")
+    index = DocsIndex(selected)
+    assert index.doc_paths == [selected.name]
+    assert list(index.list_docs()) == [selected.name]
+    assert index.search("selectedneedle")[0][1].path == selected.name
+    assert index.search("otherneedle") == []
+    assert index.read(selected.name) == text
+    with pytest.raises(DocsError):
+        index.read("sibling.md")
+
+
+def test_single_file_root_refreshes_only_that_file(tmp_path):
+    selected = tmp_path / "guide.md"
+    selected.write_text("# Guide\nFirstneedle\n")
+    index = DocsIndex(selected)
+    selected.write_text("# Guide\nSecondneedle now\n")
+    assert index.search("secondneedle")
+    assert index.search("firstneedle") == []
+    selected.unlink()
+    assert index.search("secondneedle") == []
+    assert index.doc_paths == []
+    selected.write_text("# Guide\nRestoredneedle\n")
+    assert index.search("restoredneedle")
+
+
+def test_single_file_root_keeps_exclude_and_size_filters(tmp_path):
+    selected = tmp_path / "guide.md"
+    selected.write_text("needle")
+    assert iter_docs(selected) == ["guide.md"]
+    assert DocsIndex(selected, exclude=["*.md"]).doc_paths == []
+    selected.write_text("x" * (1024 * 1024 + 1))
+    assert DocsIndex(selected).doc_paths == []
+
+
+def test_single_file_root_does_not_expand_if_replaced_by_directory_or_symlink(tmp_path):
+    selected = tmp_path / "guide.md"
+    selected.write_text("selectedneedle")
+    index = DocsIndex(selected)
+    selected.unlink()
+    selected.mkdir()
+    (selected / "nested.md").write_text("otherneedle")
+    assert index.search("otherneedle") == []
+    (selected / "nested.md").unlink()
+    selected.rmdir()
+    sibling = tmp_path / "sibling.md"
+    sibling.write_text("otherneedle")
+    selected.symlink_to(sibling)
+    assert index.search("otherneedle") == []
+    with pytest.raises(DocsError):
+        index.read("guide.md")
+
+
+@pytest.mark.parametrize("name, message", [("missing.md", "does not exist"), ("binary.pdf", "unsupported")])
+def test_single_file_root_rejects_missing_or_unsupported_path(tmp_path, name, message):
+    path = tmp_path / name
+    if name == "binary.pdf":
+        path.write_bytes(b"not a documentation file")
+    with pytest.raises(DocsError, match=message):
+        DocsIndex(path)
+
+
 def test_tokenize_keeps_identifiers_and_parts():
     toks = tokenize("Set max_tokens to v1.2 for the API")
     assert "max_tokens" in toks and "max" in toks and "tokens" in toks
