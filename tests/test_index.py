@@ -410,6 +410,25 @@ def test_front_matter_fences_cannot_hide_document_body(tmp_path, fence):
     assert idx.read("guide.md") == text
 
 
+@pytest.mark.parametrize("fence", ["~~~", "```"])
+def test_comment_removal_cannot_manufacture_a_source_fence(tmp_path, fence):
+    text = f"# Guide\n<!-- note -->{fence}\n\nVisible needle\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("needle")[0][1].heading == "Guide"
+    assert idx.read("guide.md") == text
+
+
+def test_rst_different_adornment_lengths_do_not_expose_comments(tmp_path):
+    text = "Overview\n~~~~~~~~\nVisible firstword\n\nShort\n~~~~~\n<!-- hiddenneedle -->\nVisible secondword\n"
+    (tmp_path / "guide.rst").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("firstword")[0][1].heading == "Overview"
+    assert idx.search("secondword")[0][1].heading == "Short"
+    assert idx.read("guide.rst") == text
+
+
 def test_fenced_image_markup_is_preserved_without_contributing_tokens(tmp_path):
     text = "# Guide\nVisible context.\n```markdown\n![hiddenalt](hiddenpath.png)\n```\n"
     (tmp_path / "guide.md").write_text(text)

@@ -49,19 +49,6 @@ def _next_fence(line: str, fence: tuple[str, int] | None) -> tuple[str, int] | N
     return fence
 
 
-def _fenced_lines(lines: list[str]) -> Iterator[bool]:
-    """Include both markers; an unclosed fence extends to the end."""
-    fence = None
-    for line in lines:
-        following = _next_fence(line, fence)
-        yield fence is not None or following is not None
-        fence = following
-
-
-def _scoring_lines(source: list[str], display: list[str]) -> list[str]:
-    return ["" if fenced else line for line, fenced in zip(display, _fenced_lines(source))]
-
-
 def tokenize(text: str) -> list[str]:
     """Lowercase word tokens; keeps identifiers like ``max_tokens`` and ``v1.2`` intact, plus their parts."""
     out: list[str] = []
@@ -87,9 +74,9 @@ class Section:
 
 
 def _markdown_headings(
-    lines: list[str], allow_setext: bool = True
+    lines: list[str], fences: list[bool], allow_setext: bool = True
 ) -> Iterator[tuple[int, int, str, int]]:
-    for i, (line, fenced) in enumerate(zip(lines, _fenced_lines(lines))):
+    for i, (line, fenced) in enumerate(zip(lines, fences)):
         if fenced:
             continue
 
@@ -128,8 +115,8 @@ def _rst_headings(lines: list[str]) -> Iterator[tuple[int, int, str, int]]:
             yield i, level, title, 2
 
 
-def _strip_html_comments(lines: list[str]) -> list[str]:
-    """Remove ``<!-- ... -->`` spans, keeping one output line per input line.
+def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[str], list[bool]]:
+    """Remove comments and record source fences, keeping one entry per input line.
 
     Line numbers therefore still match the source file. Comments inside
     fenced code blocks are left untouched for display and reading, and
@@ -137,10 +124,19 @@ def _strip_html_comments(lines: list[str]) -> list[str]:
     An unclosed comment blanks the rest of the file.
     """
     visible: list[str] = []
+    fences: list[bool] = []
     fence = None
     in_comment = False
 
     for line in lines:
+        # Inspect the original line once: stripping comments must not create a fence.
+        following = _next_fence(line, fence) if markdown_fences and not in_comment else fence
+        fenced = fence is not None or following is not None
+        fence = following
+        fences.append(fenced)
+        if fenced:
+            visible.append(line)
+            continue
         current = line
         # A line that is entirely inside a multi-line comment.
         while True:
@@ -153,10 +149,6 @@ def _strip_html_comments(lines: list[str]) -> list[str]:
                 current = current[end + 3 :]
                 # Anything after the closing marker is normal text again.
                 continue
-            following = _next_fence(current, fence)
-            if fence is not None or following is not None:
-                fence = following
-                break
             start = current.find("<!--")
             if start == -1:
                 break
@@ -168,7 +160,7 @@ def _strip_html_comments(lines: list[str]) -> list[str]:
             current = current[:start] + current[end + 3 :]
         visible.append(current)
 
-    return visible
+    return visible, fences
 
 
 _IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)]*)\)|!\[([^\]]*)\]\[[^\]]*\]")
@@ -185,7 +177,7 @@ def _image_replacement(match: re.Match[str]) -> str:
     return " ".join(part for part in (alt, title) if part)
 
 
-def _expand_image_alt_text(lines: list[str]) -> list[str]:
+def _expand_image_alt_text(lines: list[str], fences: list[bool]) -> list[str]:
     """Replace Markdown image markup with its alt text and optional title.
 
     One output line per input line, so line numbers still match the source
@@ -194,7 +186,7 @@ def _expand_image_alt_text(lines: list[str]) -> list[str]:
     the scoring pass excludes it entirely.
     """
     expanded: list[str] = []
-    for line, fenced in zip(lines, _fenced_lines(lines)):
+    for line, fenced in zip(lines, fences):
         if fenced:
             expanded.append(line)
             continue
@@ -222,17 +214,17 @@ def split_sections(path: str, text: str) -> list[Section]:
     # Each step keeps one output line per source line, so start/end line
     # numbers cannot shift, and DocsIndex.read still slices the raw file.
     # Skipped metadata must not carry comment or fence state into the body.
-    visible = _strip_html_comments([""] * body_start + lines[body_start:])
-    display = _expand_image_alt_text(visible) if is_markdown else visible
-    # Detect fences before section trimming can remove significant indentation.
     # Tilde/backtick adornments are valid reStructuredText headings, not fences.
-    scoring = display if is_rst else _scoring_lines(visible, display)
+    visible, fences = _visible_source([""] * body_start + lines[body_start:], markdown_fences=not is_rst)
+    display = _expand_image_alt_text(visible, fences) if is_markdown else visible
+    # Reuse source boundaries before transformations can manufacture a fence.
+    scoring = ["" if fenced else line for line, fenced in zip(display, fences)]
 
 
     headings = (
         _rst_headings(visible)
         if is_rst
-        else _markdown_headings(visible, allow_setext=is_markdown)
+        else _markdown_headings(visible, fences, allow_setext=is_markdown)
     )
     cur_heading, cur_start = "", body_start
 
