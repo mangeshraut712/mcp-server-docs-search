@@ -103,3 +103,18 @@ def test_mcp_bad_selector(tmp_path):
     assert result["isError"] and "not both" in result["content"][0]["text"]
     result = call_tool(index, "search_docs", {"query": "prereleases", "source_refs": "true"})
     assert result["isError"]
+
+
+def test_cli_read_rejects_source_ref_with_heading(tmp_path, capsys):
+    doc = write_doc(tmp_path)
+    root = ["--root", str(tmp_path)]
+    with pytest.raises(SystemExit) as excinfo:
+        main(["read", doc.name, *root, "--heading", "Fixes",
+              "--source-ref", "v1:6:0:0"])
+    assert excinfo.value.code == 2
+    err = capsys.readouterr().err
+    assert "--source-ref" in err
+    assert "--heading" in err
+    # A single selector still works.
+    assert main(["read", doc.name, *root, "--heading", "Fixes"]) == 0
+    assert "First entry" in capsys.readouterr().out
