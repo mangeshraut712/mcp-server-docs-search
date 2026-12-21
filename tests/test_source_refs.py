@@ -71,6 +71,24 @@ def test_cli_json_round_trip(tmp_path, capsys):
     assert "Resolver allows prereleases." in result["text"]
 
 
+def test_cli_unicode_source_ref_round_trip(tmp_path, capsys):
+    folder = tmp_path / "guías"
+    folder.mkdir()
+    doc = folder / "índice.md"
+    section = "## Configuración\nUse el parámetro timeout para las solicitudes."
+    doc.write_text("Intro.\n\n" + section + "\n", encoding="utf-8")
+    root = ["--root", str(tmp_path)]
+
+    assert main(["search", "timeout", *root, "--source-refs", "--format", "json"]) == 0
+    hit = json.loads(capsys.readouterr().out)["hits"][0]
+    assert hit["path"] == "guías/índice.md"
+
+    assert main(["read", hit["path"], *root, "--source-ref", hit["source_ref"],
+                 "--format", "json"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["text"] == section
+
+
 @pytest.mark.parametrize("protocol", ["2025-06-18", "2025-03-26", "2024-11-05"])
 def test_mcp_stdio_search_to_read(tmp_path, protocol):
     write_doc(tmp_path)
