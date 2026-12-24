@@ -400,7 +400,7 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
         content = line
         html_line = False
         hidden_code = False
-        ended = False
+        ended = continued = False
         if markdown_fences:
             content, ended, continued = _container_content(
                 line, containers, paragraph,
@@ -478,11 +478,13 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
             paragraph = False
         elif hidden_code and not current.strip():
             paragraph = False
+        elif was_in_comment and continued:
+            # A lazy continuation cannot be a Setext underline.
+            paragraph = True
         elif current.strip() or (
-            was_in_comment and (ended or blank_in_comment or content.strip(" \t") != "-->")
+            was_in_comment and (ended or containers or blank_in_comment or content.strip(" \t") != "-->")
         ):
-            # Hidden blocks can interrupt lazy prose. A bare inline closer
-            # after a blank starts prose, but one after a block stays hidden.
+            # An indented inline closer can start raw prose in a retained item.
             indented_code = not paragraph and content.startswith("    ")
             paragraph = (bool(content.strip(" \t")) and not html_line and not indented_code
                          and not _nonparagraph_block(content)

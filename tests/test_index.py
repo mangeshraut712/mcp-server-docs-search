@@ -1258,3 +1258,8 @@ def test_unclosed_angle_destination_is_not_a_bare_reference():
 def test_unicode_space_keeps_inline_comment_in_list_paragraph(tmp_path, space):
     prefix = f"- Item <!-- note\n{space}\nlazy\n  -->"
     _assert_fence_context(tmp_path, prefix, "    ", "  ")
+
+
+@pytest.mark.parametrize("suffix", ["===\nlazy\n  -->", "  # Heading\n  -->\nordinary paragraph"])
+def test_inline_comment_retains_lazy_list_prose(tmp_path, suffix):
+    _assert_fence_context(tmp_path, "- Item <!-- note\n" + suffix, "    ", "  ")
