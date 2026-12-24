@@ -1016,6 +1016,13 @@ def test_empty_quoted_item_that_acquires_content_survives_later_blank(tmp_path):
     ("Intro\n[ref]: /url\n2. Not a list", "   ", ""),
     ("- <!-- note\n-->", "  ", ""),
     ("- <!-- note\n  -->", "  ", "    "),
+    ("- Item <!-- note\nunindented\n  -->", "    ", "    "),
+    ("- Item <!-- note\nunindented\n  -->", "  ", "    "),
+    ("[ref]: /url(unclosed\n2. Not a list", "   ", ""),
+    ("[ref]: /url)(\n2. Not a list", "   ", ""),
+    ("[ref]: /url(a(b))\n2. Example", "   ", "     "),
+    ("[ref]: /url\\(\n2. Example", "   ", "     "),
+    ("[ref]: /url\\\\(\n2. Not a list", "   ", ""),
 ])
 def test_fence_context_after_block_boundaries(tmp_path, prefix, opener, closer):
     text = f"# Guide\n{prefix}\n{opener}```\n{opener}hiddenneedle\n{closer}```\n# Later\nproseword\n"

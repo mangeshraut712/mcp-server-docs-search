@@ -32,7 +32,7 @@ _BLOCK_QUOTE = re.compile(r" {0,3}> ?")
 _THEMATIC_BREAK = re.compile(r" {0,3}(?P<marker>[-*_])(?: *(?P=marker)){2,} *$")
 # Common single-line link definitions can precede a list without a blank line.
 _LINK_DEFINITION = re.compile(
-    r" {0,3}\[(?![ \t]*\])[^\[\]]{1,999}\]:[ \t]*(?:<[^<>]*>|[^\s<>]+)"
+    r" {0,3}\[(?![ \t]*\])[^\[\]]{1,999}\]:[ \t]*(?:<[^<>]*>|(?P<bare>[^\s<>]+))"
     r"""(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*"""
 )
 _SETEXT = re.compile(r"^ {0,3}(=+|-+)\s*$")
@@ -161,6 +161,25 @@ def _html_block_ended(text: str, end: str) -> bool:
     if end == "blank":
         return not text.strip()
     return end in text
+
+
+def _is_link_definition(text: str) -> bool:
+    match = _LINK_DEFINITION.fullmatch(text)
+    if not match:
+        return False
+    # Only bare destinations require balanced, unescaped parentheses.
+    depth = 0
+    chars = iter(match.group("bare") or "")
+    for char in chars:
+        if char == "\\":
+            next(chars, None)
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            if not depth:
+                return False
+            depth -= 1
+    return depth == 0
 
 
 def _nonparagraph_block(text: str) -> bool:
@@ -375,8 +394,8 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
         content = line
         html_line = False
         if markdown_fences and in_comment and html_end is None:
-            # Outdenting can end a list even while its comment is hidden.
-            _container_content(line, containers, False, literal=True)
+            # Inline comments allow lazy continuation of the surrounding paragraph.
+            _container_content(line, containers, paragraph, literal=True)
         if markdown_fences and (not in_comment or html_end is not None):
             content, ended, paragraph = _container_content(
                 line, containers, paragraph, literal=fence is not None or html_end is not None
@@ -429,12 +448,15 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
                 break
             current = current[:start] + current[end + 3 :]
         visible.append(current)
-        if current.strip():
+        if in_comment and not was_in_comment and content.lstrip().startswith("<!--"):
+            # A visible list marker alone does not begin a paragraph.
+            paragraph = False
+        elif current.strip():
             indented_code = not paragraph and content.startswith("    ")
             paragraph = (bool(content.strip()) and not html_line and not indented_code
                          and not _nonparagraph_block(content)
                          and not (paragraph and _SETEXT.fullmatch(content))
-                         and not (not paragraph and _LINK_DEFINITION.fullmatch(content)))
+                         and not (not paragraph and _is_link_definition(content)))
         elif not was_in_comment:
             paragraph = False
 
