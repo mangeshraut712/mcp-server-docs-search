@@ -390,6 +390,7 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
     containers: list[_Container] = []
     paragraph = False
     in_comment = False
+    standalone_comment = False
 
     for line in lines:
         # Inspect the original line once: stripping comments must not create a fence.
@@ -400,6 +401,8 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
         if markdown_fences and in_comment and html_end is None:
             # Inline comments allow lazy continuation of the surrounding paragraph.
             content, ended, _ = _container_content(line, containers, paragraph, literal=True)
+            if ended:
+                standalone_comment = False
             if ended or not content.strip():
                 paragraph = False
         if markdown_fences and (not in_comment or html_end is not None):
@@ -454,11 +457,19 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
                 break
             current = current[:start] + current[end + 3 :]
         visible.append(current)
-        if in_comment and not was_in_comment and content.lstrip().startswith("<!--"):
-            # Four spaces relative to the container continue existing prose.
-            # Shallower openers begin a standalone HTML comment instead.
-            paragraph = paragraph and content.startswith("    ")
-        elif current.strip() or (was_in_comment and (ended or (containers and not paragraph))):
+        if in_comment and not was_in_comment:
+            # An indented opener can still continue existing prose.
+            standalone_comment = content.lstrip().startswith("<!--") and not (
+                paragraph and content.startswith("    ")
+            )
+        if standalone_comment:
+            # A standalone comment is a block through its closing line. Hidden
+            # text inside this block cannot start a lazy continuation.
+            standalone_comment = in_comment
+            paragraph = False
+        elif current.strip() or (
+            was_in_comment and not paragraph and (ended or content.strip() != "-->")
+        ):
             # Hidden prose can start a paragraph in a sibling item or resume after
             # a blank line. Later lazy continuations still need its indentation.
             indented_code = not paragraph and content.startswith("    ")

@@ -1097,3 +1097,23 @@ def test_new_paragraph_in_inline_comment_keeps_lazy_list_context(tmp_path, opene
 def test_nonparagraph_after_blank_comment_line_drops_lazy_list_context(tmp_path, line):
     prefix = f"- Item <!-- note\n\n{line}\nlazy\n  -->"
     _assert_fence_context(tmp_path, prefix, "  ", "")
+
+
+@pytest.mark.parametrize("quote", ["", "> "])
+@pytest.mark.parametrize("middle", ["", "  hidden prose\n", "\n  more prose\n"])
+def test_standalone_comment_does_not_start_lazy_paragraph(tmp_path, quote, middle):
+    lines = f"- <!-- note\n{middle}  -->\nordinary paragraph"
+    prefix = "\n".join(quote + line for line in lines.splitlines())
+    _assert_fence_context(tmp_path, prefix, quote + "   ", quote)
+
+
+@pytest.mark.parametrize("line, closer", [
+    ("continued", ""),
+    ("   continued", ""),
+    ("# Heading", "     "),
+    ("    indented code", "     "),
+    ("[ref]: /url", "     "),
+])
+def test_inline_comment_resumes_root_prose_after_blank(tmp_path, line, closer):
+    prefix = f"Intro <!-- note\n\n{line}\n-->\n2. Not a list"
+    _assert_fence_context(tmp_path, prefix, "   ", closer)
