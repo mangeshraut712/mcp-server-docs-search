@@ -192,7 +192,8 @@ def _nonparagraph_block(text: str) -> bool:
 
 
 def _interrupts_paragraph(text: str, following_list: bool) -> bool:
-    if _nonparagraph_block(text) or _SETEXT.fullmatch(text):
+    # Lazy continuations cannot be Setext underlines. Thematic breaks still interrupt.
+    if _nonparagraph_block(text):
         return True
     marker = _LIST_ITEM.match(text)
     return marker is not None and _can_start_list(marker, len(text.rstrip()), True, following_list)

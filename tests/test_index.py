@@ -1061,3 +1061,15 @@ def test_quoted_list_comment_indentation_boundary(tmp_path, indent):
     opener = ">     " if indent >= 4 else ">   "
     closer = ">     " if indent >= 4 else "> "
     _assert_fence_context(tmp_path, prefix, opener, closer)
+
+
+@pytest.mark.parametrize("line", ["=", "===", " === ", "--", "> ==="])
+def test_lazy_underlines_in_inline_comments_preserve_list_context(tmp_path, line):
+    quote = "> " if line.startswith(">") else ""
+    prefix = f"{quote}- Item <!-- note\n{line}\n{quote}  -->"
+    _assert_fence_context(tmp_path, prefix, quote + "  ", quote + "    ")
+
+
+@pytest.mark.parametrize("line", ["---", "# Heading"])
+def test_interrupting_comment_lines_still_end_list_context(tmp_path, line):
+    _assert_fence_context(tmp_path, f"- Item <!-- note\n{line}\n  -->", "  ", "")
