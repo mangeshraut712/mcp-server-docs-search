@@ -1107,16 +1107,24 @@ def test_standalone_comment_does_not_start_lazy_paragraph(tmp_path, quote, middl
     _assert_fence_context(tmp_path, prefix, quote + "   ", quote)
 
 
-@pytest.mark.parametrize("line, closer", [
-    ("continued", ""),
-    ("   continued", ""),
-    ("# Heading", "     "),
-    ("    indented code", "     "),
-    ("[ref]: /url", "     "),
+@pytest.mark.parametrize("line", [
+    "continued", "   continued", "# Heading", "    indented code", "[ref]: /url",
 ])
-def test_inline_comment_resumes_root_prose_after_blank(tmp_path, line, closer):
+def test_inline_comment_resumes_root_prose_after_blank(tmp_path, line):
     prefix = f"Intro <!-- note\n\n{line}\n-->\n2. Not a list"
-    _assert_fence_context(tmp_path, prefix, "   ", closer)
+    _assert_fence_context(tmp_path, prefix, "   ", "")
+
+
+@pytest.mark.parametrize("line", ["# Heading", "    indented code", "[ref]: /url"])
+def test_inline_closer_prevents_list_indented_fence_close(tmp_path, line):
+    # The closing marker starts prose, so 2. cannot interrupt it with a list.
+    # Five spaces are too many to close a root fence.
+    prefix = f"Intro <!-- note\n\n{line}\n-->\n2. Not a list"
+    text = f"# Guide\n{prefix}\n   ```\n   hiddenneedle\n     ```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword") == []
 
 
 @pytest.mark.parametrize("first", [
@@ -1274,3 +1282,16 @@ def test_hidden_container_fence_does_not_start_raw_html(tmp_path, marker):
     indent = marker if marker == "> " else " " * len(marker)
     prefix = f"Intro <!-- note\n{marker}~~~html\n{indent}<pre>\n{indent}~~~\n-->"
     _assert_fence_context(tmp_path, prefix, "", "")
+
+
+@pytest.mark.parametrize("marker", ["- ", "1. "])
+def test_hidden_list_item_before_example_fence(tmp_path, marker):
+    indent = " " * len(marker)
+    prefix = f"Intro <!-- note\n{marker}Example\n{indent}  ~~~html\n{indent}<pre>\n{indent}~~~\n-->"
+    _assert_fence_context(tmp_path, prefix, "", "")
+
+
+@pytest.mark.parametrize("space", ["\u00a0", "\u2003"])
+def test_hidden_equals_with_unicode_space_keeps_lazy_prose(tmp_path, space):
+    prefix = f"- Item <!-- note\n  ==={space}\nlazy\n  -->"
+    _assert_fence_context(tmp_path, prefix, "    ", "  ")
