@@ -396,9 +396,12 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
         following = fence
         content = line
         html_line = False
+        ended = False
         if markdown_fences and in_comment and html_end is None:
             # Inline comments allow lazy continuation of the surrounding paragraph.
-            _container_content(line, containers, paragraph, literal=True)
+            content, ended, _ = _container_content(line, containers, paragraph, literal=True)
+            if ended or not content.strip():
+                paragraph = False
         if markdown_fences and (not in_comment or html_end is not None):
             content, ended, paragraph = _container_content(
                 line, containers, paragraph, literal=fence is not None or html_end is not None
@@ -455,7 +458,9 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
             # Four spaces relative to the container continue existing prose.
             # Shallower openers begin a standalone HTML comment instead.
             paragraph = paragraph and content.startswith("    ")
-        elif current.strip():
+        elif current.strip() or (was_in_comment and ended):
+            # A sibling item can start prose while the comment still hides its text.
+            # A lazy closing line must then retain the new item's indentation.
             indented_code = not paragraph and content.startswith("    ")
             paragraph = (bool(content.strip()) and not html_line and not indented_code
                          and not _nonparagraph_block(content)

@@ -1073,3 +1073,14 @@ def test_lazy_underlines_in_inline_comments_preserve_list_context(tmp_path, line
 @pytest.mark.parametrize("line", ["---", "# Heading"])
 def test_interrupting_comment_lines_still_end_list_context(tmp_path, line):
     _assert_fence_context(tmp_path, f"- Item <!-- note\n{line}\n  -->", "  ", "")
+
+
+@pytest.mark.parametrize("other", ["- Other", "1. Other", "- Other\n- More"])
+def test_comment_sibling_allows_lazy_closing_line(tmp_path, other):
+    indent = "   " if other.startswith("1.") else "  "
+    _assert_fence_context(tmp_path, f"- <!-- note\n{other}\n-->", indent, indent + "  ")
+
+
+@pytest.mark.parametrize("other", ["- # Heading", "- ---", "- ", "- [ref]: /url", "- Other\n"])
+def test_nonparagraph_sibling_cannot_keep_lazy_closing_line(tmp_path, other):
+    _assert_fence_context(tmp_path, f"- <!-- note\n{other}\n-->", "  ", "")
