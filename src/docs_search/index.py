@@ -458,9 +458,9 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
             # Four spaces relative to the container continue existing prose.
             # Shallower openers begin a standalone HTML comment instead.
             paragraph = paragraph and content.startswith("    ")
-        elif current.strip() or (was_in_comment and ended):
-            # A sibling item can start prose while the comment still hides its text.
-            # A lazy closing line must then retain the new item's indentation.
+        elif current.strip() or (was_in_comment and (ended or (containers and not paragraph))):
+            # Hidden prose can start a paragraph in a sibling item or resume after
+            # a blank line. Later lazy continuations still need its indentation.
             indented_code = not paragraph and content.startswith("    ")
             paragraph = (bool(content.strip()) and not html_line and not indented_code
                          and not _nonparagraph_block(content)

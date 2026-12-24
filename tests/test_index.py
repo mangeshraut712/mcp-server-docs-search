@@ -1084,3 +1084,16 @@ def test_comment_sibling_allows_lazy_closing_line(tmp_path, other):
 @pytest.mark.parametrize("other", ["- # Heading", "- ---", "- ", "- [ref]: /url", "- Other\n"])
 def test_nonparagraph_sibling_cannot_keep_lazy_closing_line(tmp_path, other):
     _assert_fence_context(tmp_path, f"- <!-- note\n{other}\n-->", "  ", "")
+
+
+@pytest.mark.parametrize("opener", ["  ", "    "])
+@pytest.mark.parametrize("quote", ["", "> "])
+def test_new_paragraph_in_inline_comment_keeps_lazy_list_context(tmp_path, opener, quote):
+    prefix = "\n".join(quote + line for line in ["- Item <!-- note", "", "  continued", "lazy", "  -->"])
+    _assert_fence_context(tmp_path, prefix, quote + opener, quote + "    ")
+
+
+@pytest.mark.parametrize("line", ["  # Heading", "      indented code", "  ---", "  [ref]: /url"])
+def test_nonparagraph_after_blank_comment_line_drops_lazy_list_context(tmp_path, line):
+    prefix = f"- Item <!-- note\n\n{line}\nlazy\n  -->"
+    _assert_fence_context(tmp_path, prefix, "  ", "")
