@@ -227,7 +227,7 @@ def _container_content(
     paragraph lines retain the stack without walking its unconsumed suffix.
     """
     expanded = line.expandtabs(4)
-    if not expanded.strip():
+    if not expanded.strip(" "):
         # Blank lines may omit list indentation, but cannot omit quote markers.
         # Cache the first quote so empty lines do not repeatedly walk deep lists.
         first_quote = containers[-1].first_quote if containers else None
@@ -239,7 +239,7 @@ def _container_content(
         if ended:
             del containers[first_quote:]
         return "", ended, False
-    content_end = len(expanded.rstrip())
+    content_end = len(expanded.rstrip(" "))
     pos = 0
     ended = False
     for depth, container in enumerate(containers):
@@ -413,7 +413,7 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
                 standalone_comment = False
             # Preserve lazy prose through inline comments, until a blank line
             # or a container boundary. Literal lines otherwise end paragraphs.
-            if not in_comment or html_end is not None or ended or not content.strip():
+            if not in_comment or html_end is not None or ended or not content.strip(" \t"):
                 paragraph = continued
             # A replacement item can start an HTML block even in hidden text.
             # A fence inside an inline comment shields example tags, but must
@@ -479,18 +479,18 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
         elif hidden_code and not current.strip():
             paragraph = False
         elif current.strip() or (
-            was_in_comment and (ended or blank_in_comment or content.strip() != "-->")
+            was_in_comment and (ended or blank_in_comment or content.strip(" \t") != "-->")
         ):
             # Hidden blocks can interrupt lazy prose. A bare inline closer
             # after a blank starts prose, but one after a block stays hidden.
             indented_code = not paragraph and content.startswith("    ")
-            paragraph = (bool(content.strip()) and not html_line and not indented_code
+            paragraph = (bool(content.strip(" \t")) and not html_line and not indented_code
                          and not _nonparagraph_block(content)
                          and not (paragraph and _SETEXT.fullmatch(content))
                          and not (not paragraph and _is_link_definition(content)))
         elif not was_in_comment:
             paragraph = False
-        blank_in_comment = in_comment and not content.strip()
+        blank_in_comment = in_comment and not content.strip(" \t")
 
     return visible, fences
 

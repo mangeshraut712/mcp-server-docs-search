@@ -1252,3 +1252,9 @@ def test_unclosed_angle_destination_is_not_a_bare_reference():
     from docs_search.index import _is_link_definition
 
     assert not _is_link_definition("[ref]: <unfinished")
+
+
+@pytest.mark.parametrize("space", ["\u00a0", "\u2003"])
+def test_unicode_space_keeps_inline_comment_in_list_paragraph(tmp_path, space):
+    prefix = f"- Item <!-- note\n{space}\nlazy\n  -->"
+    _assert_fence_context(tmp_path, prefix, "    ", "  ")
