@@ -30,6 +30,11 @@ _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _LIST_ITEM = re.compile(r"( {0,3})([-+*]|([0-9]{1,9})[.)])(?:( +)|$)")
 _BLOCK_QUOTE = re.compile(r" {0,3}> ?")
 _THEMATIC_BREAK = re.compile(r" {0,3}(?P<marker>[-*_])(?: *(?P=marker)){2,} *$")
+# Common single-line link definitions can precede a list without a blank line.
+_LINK_DEFINITION = re.compile(
+    r" {0,3}\[(?![ \t]*\])[^\[\]]{1,999}\]:[ \t]*(?:<[^<>]*>|[^\s<>]+)"
+    r"""(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*"""
+)
 _SETEXT = re.compile(r"^ {0,3}(=+|-+)\s*$")
 _RST_ADORNMENT = re.compile(rf"([{re.escape(punctuation)}])\1*")
 
@@ -369,6 +374,9 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
         following = fence
         content = line
         html_line = False
+        if markdown_fences and in_comment and html_end is None:
+            # Outdenting can end a list even while its comment is hidden.
+            _container_content(line, containers, False, literal=True)
         if markdown_fences and (not in_comment or html_end is not None):
             content, ended, paragraph = _container_content(
                 line, containers, paragraph, literal=fence is not None or html_end is not None
@@ -424,7 +432,9 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
         if current.strip():
             indented_code = not paragraph and content.startswith("    ")
             paragraph = (bool(content.strip()) and not html_line and not indented_code
-                         and not _nonparagraph_block(content) and not _SETEXT.fullmatch(content))
+                         and not _nonparagraph_block(content)
+                         and not (paragraph and _SETEXT.fullmatch(content))
+                         and not (not paragraph and _LINK_DEFINITION.fullmatch(content)))
         elif not was_in_comment:
             paragraph = False
 

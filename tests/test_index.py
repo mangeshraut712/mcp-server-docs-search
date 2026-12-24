@@ -1006,3 +1006,21 @@ def test_empty_quoted_item_that_acquires_content_survives_later_blank(tmp_path):
     idx = DocsIndex(tmp_path)
     assert idx.search('hiddenneedle python') == []
     assert idx.search('visibleprose')
+
+
+@pytest.mark.parametrize("prefix, opener, closer", [
+    ("===\n2. Not a list", "   ", ""),
+    ("Title\n===\n2. Example", "   ", "     "),
+    ("[ref]: /url\n2. Example", "   ", "     "),
+    ('[ref]: <a b> "Title"\n2. Example', "   ", "     "),
+    ("Intro\n[ref]: /url\n2. Not a list", "   ", ""),
+    ("- <!-- note\n-->", "  ", ""),
+    ("- <!-- note\n  -->", "  ", "    "),
+])
+def test_fence_context_after_block_boundaries(tmp_path, prefix, opener, closer):
+    text = f"# Guide\n{prefix}\n{opener}```\n{opener}hiddenneedle\n{closer}```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+    assert idx.read("guide.md", "Later") == "# Later\nproseword"
