@@ -436,7 +436,7 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
             continue
         current = line
         was_in_comment = in_comment
-        # A line that is entirely inside a multi-line comment.
+        closed_comment = False
         while True:
             if in_comment:
                 end = current.find("-->")
@@ -444,6 +444,7 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
                     current = ""
                     break
                 in_comment = False
+                closed_comment = True
                 current = current[end + 3 :]
                 # Anything after the closing marker is normal text again.
                 continue
@@ -455,9 +456,11 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
                 in_comment = True
                 current = current[:start]
                 break
+            closed_comment = True
             current = current[:start] + current[end + 3 :]
         visible.append(current)
-        if in_comment and not was_in_comment:
+        # A later opener on a closing line cannot start a standalone block.
+        if in_comment and not was_in_comment and not closed_comment:
             # An indented opener can still continue existing prose.
             standalone_comment = content.lstrip().startswith("<!--") and not (
                 paragraph and content.startswith("    ")
@@ -465,7 +468,7 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
         if standalone_comment:
             # A standalone comment is a block through its closing line. Hidden
             # text inside this block cannot start a lazy continuation.
-            standalone_comment = in_comment
+            standalone_comment = in_comment and not closed_comment
             paragraph = False
         elif current.strip() or (
             was_in_comment and not paragraph and (ended or content.strip() != "-->")

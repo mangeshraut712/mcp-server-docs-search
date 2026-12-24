@@ -1117,3 +1117,21 @@ def test_standalone_comment_does_not_start_lazy_paragraph(tmp_path, quote, middl
 def test_inline_comment_resumes_root_prose_after_blank(tmp_path, line, closer):
     prefix = f"Intro <!-- note\n\n{line}\n-->\n2. Not a list"
     _assert_fence_context(tmp_path, prefix, "   ", closer)
+
+
+@pytest.mark.parametrize("first", [
+    "<!-- first --> <!-- second",
+    "<!-- first --><!-- second",
+    "   <!-- first --> <!-- second --> <!-- third",
+    "<!-- first\n--> <!-- second",
+    "Intro <!-- first --> <!-- second",
+])
+def test_later_comment_opener_is_inline(tmp_path, first):
+    prefix = f"{first}\n--> visible paragraph\n2. Not a list"
+    _assert_fence_context(tmp_path, prefix, "   ", "")
+
+
+@pytest.mark.parametrize("first", ["<!-- first", "   <!-- first", "<!-- first <!-- second"])
+def test_initial_comment_remains_standalone_until_first_close(tmp_path, first):
+    prefix = f"{first}\n--> still part of the block\n2. List"
+    _assert_fence_context(tmp_path, prefix, "   ", "     ")
