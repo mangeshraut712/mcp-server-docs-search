@@ -1263,3 +1263,14 @@ def test_unicode_space_keeps_inline_comment_in_list_paragraph(tmp_path, space):
 @pytest.mark.parametrize("suffix", ["===\nlazy\n  -->", "  # Heading\n  -->\nordinary paragraph"])
 def test_inline_comment_retains_lazy_list_prose(tmp_path, suffix):
     _assert_fence_context(tmp_path, "- Item <!-- note\n" + suffix, "    ", "  ")
+
+
+def test_root_inline_closer_after_heading_starts_prose(tmp_path):
+    _assert_fence_context(tmp_path, "Intro <!-- note\n# Hidden\n-->\n2. Not a list", "   ", "")
+
+
+@pytest.mark.parametrize("marker", ["- ", "1. ", "> "])
+def test_hidden_container_fence_does_not_start_raw_html(tmp_path, marker):
+    indent = marker if marker == "> " else " " * len(marker)
+    prefix = f"Intro <!-- note\n{marker}~~~html\n{indent}<pre>\n{indent}~~~\n-->"
+    _assert_fence_context(tmp_path, prefix, "", "")

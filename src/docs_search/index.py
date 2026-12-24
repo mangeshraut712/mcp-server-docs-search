@@ -391,6 +391,7 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
     paragraph = False
     in_comment = False
     standalone_comment = False
+    inline_origin = False
     blank_in_comment = False
     hidden_fence = None
 
@@ -422,6 +423,15 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
                 if in_comment:
                     previous = hidden_fence
                     hidden_fence = _next_fence(content, hidden_fence)
+                    # Only a real fence should add hidden list or quote prefixes.
+                    if (previous is None and hidden_fence is None
+                            and ("```" in content or "~~~" in content)):
+                        prefixes: list[_Container] = []
+                        inner, _, _ = _container_content(content, prefixes, paragraph)
+                        hidden_fence = _next_fence(inner, None)
+                        if hidden_fence is not None:
+                            for prefix in prefixes:
+                                _push_container(containers, prefix.indent, quote=prefix.quote)
                     hidden_code = previous is not None or hidden_fence is not None
                 if not hidden_code:
                     html_end = _html_block_start(content, paragraph)
@@ -460,6 +470,7 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
             end = current.find("-->", start + 4)
             if end == -1:
                 in_comment = True
+                inline_origin = bool(current[:start].strip(" \t"))
                 current = current[:start]
                 break
             closed_comment = True
@@ -482,9 +493,10 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
             # A lazy continuation cannot be a Setext underline.
             paragraph = True
         elif current.strip() or (
-            was_in_comment and (ended or containers or blank_in_comment or content.strip(" \t") != "-->")
+            was_in_comment and (ended or containers or inline_origin or blank_in_comment
+                                or content.strip(" \t") != "-->")
         ):
-            # An indented inline closer can start raw prose in a retained item.
+            # A closing line can resume inline prose even after a hidden heading.
             indented_code = not paragraph and content.startswith("    ")
             paragraph = (bool(content.strip(" \t")) and not html_line and not indented_code
                          and not _nonparagraph_block(content)
@@ -493,6 +505,8 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
         elif not was_in_comment:
             paragraph = False
         blank_in_comment = in_comment and not content.strip(" \t")
+        if blank_in_comment or not in_comment:
+            inline_origin = False
 
     return visible, fences
 
