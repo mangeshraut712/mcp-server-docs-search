@@ -1025,9 +1025,39 @@ def test_empty_quoted_item_that_acquires_content_survives_later_blank(tmp_path):
     ("[ref]: /url\\\\(\n2. Not a list", "   ", ""),
 ])
 def test_fence_context_after_block_boundaries(tmp_path, prefix, opener, closer):
+    _assert_fence_context(tmp_path, prefix, opener, closer)
+
+
+def _assert_fence_context(tmp_path, prefix, opener, closer):
     text = f"# Guide\n{prefix}\n{opener}```\n{opener}hiddenneedle\n{closer}```\n# Later\nproseword\n"
     (tmp_path / "guide.md").write_text(text)
     idx = DocsIndex(tmp_path)
     assert idx.search("hiddenneedle") == []
     assert idx.search("proseword")[0][1].heading == "Later"
     assert idx.read("guide.md", "Later") == "# Later\nproseword"
+
+
+@pytest.mark.parametrize("line, definition", [
+    (r"[ref\]: /url", False),
+    (r"[ref\\]: /url", True),
+    (r"[a\]b]: /url", True),
+    (r"[ref]: <url\>", False),
+    (r"[ref]: <url\>>", True),
+    (r'[ref]: /url "Title\"', False),
+    (r'[ref]: /url "Title\"" ', True),
+    (r"[ref]: /url 'Title\'", False),
+    (r"[ref]: /url (Title\)", False),
+    (r"[ref]: /url (Title\))", True),
+    (r"[ref]: /url\ ", True),
+])
+def test_reference_delimiters_and_fence_context(tmp_path, line, definition):
+    closer = "     " if definition else ""
+    _assert_fence_context(tmp_path, line + "\n2. Item", "   ", closer)
+
+
+@pytest.mark.parametrize("indent", [0, 3, 4, 5])
+def test_quoted_list_comment_indentation_boundary(tmp_path, indent):
+    prefix = "> - Item\n>   " + " " * indent + "<!-- note\n> lazy\n>   -->"
+    opener = ">     " if indent >= 4 else ">   "
+    closer = ">     " if indent >= 4 else "> "
+    _assert_fence_context(tmp_path, prefix, opener, closer)

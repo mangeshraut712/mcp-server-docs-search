@@ -31,6 +31,7 @@ _LIST_ITEM = re.compile(r"( {0,3})([-+*]|([0-9]{1,9})[.)])(?:( +)|$)")
 _BLOCK_QUOTE = re.compile(r" {0,3}> ?")
 _THEMATIC_BREAK = re.compile(r" {0,3}(?P<marker>[-*_])(?: *(?P=marker)){2,} *$")
 # Common single-line link definitions can precede a list without a blank line.
+_ESCAPED_PUNCTUATION = re.compile(r"\\[" + re.escape(punctuation) + "]")
 _LINK_DEFINITION = re.compile(
     r" {0,3}\[(?![ \t]*\])[^\[\]]{1,999}\]:[ \t]*(?:<[^<>]*>|(?P<bare>[^\s<>]+))"
     r"""(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*"""
@@ -164,16 +165,17 @@ def _html_block_ended(text: str, end: str) -> bool:
 
 
 def _is_link_definition(text: str) -> bool:
-    match = _LINK_DEFINITION.fullmatch(text)
+    if not text.startswith(("[", " ")):
+        return False
+    # Mask pairs left to right so escaped delimiters are literal, even when
+    # preceded by additional backslashes. Keep the raw label length intact.
+    match = _LINK_DEFINITION.fullmatch(_ESCAPED_PUNCTUATION.sub("xx", text))
     if not match:
         return False
     # Only bare destinations require balanced, unescaped parentheses.
     depth = 0
-    chars = iter(match.group("bare") or "")
-    for char in chars:
-        if char == "\\":
-            next(chars, None)
-        elif char == "(":
+    for char in match.group("bare") or "":
+        if char == "(":
             depth += 1
         elif char == ")":
             if not depth:
@@ -449,8 +451,9 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
             current = current[:start] + current[end + 3 :]
         visible.append(current)
         if in_comment and not was_in_comment and content.lstrip().startswith("<!--"):
-            # A visible list marker alone does not begin a paragraph.
-            paragraph = False
+            # Four spaces relative to the container continue existing prose.
+            # Shallower openers begin a standalone HTML comment instead.
+            paragraph = paragraph and content.startswith("    ")
         elif current.strip():
             indented_code = not paragraph and content.startswith("    ")
             paragraph = (bool(content.strip()) and not html_line and not indented_code
