@@ -1152,3 +1152,21 @@ def test_inline_comment_in_replacement_item_keeps_lazy_prose(tmp_path, marker):
     indent = " " * len(marker)
     prefix = f"- <!-- first\n{marker}Intro <!-- second\n{indent}hidden\n{indent}-->\nordinary paragraph"
     _assert_fence_context(tmp_path, prefix, indent + "  ", indent + "  ")
+
+
+@pytest.mark.parametrize("opening, end", [("<div>", ""), ("<pre>", "</pre>")])
+def test_comment_opened_inside_html_does_not_extend_block(tmp_path, opening, end):
+    prefix = f"{opening}\n<!-- note\n{end}\n--> visible paragraph\n2. Not a list"
+    _assert_fence_context(tmp_path, prefix, "   ", "")
+
+
+@pytest.mark.parametrize("quote", ["", "> "])
+@pytest.mark.parametrize("first", ["- <!-- note", "- Intro <!-- note"])
+def test_html_in_replacement_item_prevents_lazy_paragraph(tmp_path, first, quote):
+    lines = [first, "- <div>", "  hidden", "  -->", "ordinary paragraph"]
+    prefix = "\n".join(quote + line for line in lines)
+    _assert_fence_context(tmp_path, prefix, quote + "   ", quote)
+
+
+def test_raw_tag_inside_standalone_comment_does_not_start_html_block(tmp_path):
+    _assert_fence_context(tmp_path, "<!-- note\n<pre>\n-->", "", "")

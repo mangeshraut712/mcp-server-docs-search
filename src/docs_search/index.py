@@ -398,35 +398,31 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
         content = line
         html_line = False
         ended = False
-        if markdown_fences and in_comment and html_end is None:
-            # Inline comments allow lazy continuation of the surrounding paragraph.
-            content, ended, _ = _container_content(line, containers, paragraph, literal=True)
-            if ended:
-                standalone_comment = False
-            if ended or not content.strip():
-                paragraph = False
-        if markdown_fences and (not in_comment or html_end is not None):
-            content, ended, paragraph = _container_content(
-                line, containers, paragraph, literal=fence is not None or html_end is not None
+        if markdown_fences:
+            content, ended, continued = _container_content(
+                line, containers, paragraph,
+                literal=in_comment or fence is not None or html_end is not None,
             )
             if ended:
                 fence = None
                 html_end = None
+                standalone_comment = False
+            # Preserve lazy prose through inline comments, until a blank line
+            # or a container boundary. Literal lines otherwise end paragraphs.
+            if not in_comment or html_end is not None or ended or not content.strip():
+                paragraph = continued
+            # A replacement item can start an HTML block even in hidden text.
+            # Only a standalone Markdown comment suppresses nested HTML here.
+            if fence is None and html_end is None and not standalone_comment:
+                html_end = _html_block_start(content, paragraph)
             if html_end is not None:
                 html_line = True
+                paragraph = False
                 if _html_block_ended(content, html_end):
                     html_end = None
                 following = None
-            else:
-                if fence is None:
-                    html_end = _html_block_start(content, paragraph)
-                if html_end is not None:
-                    html_line = True
-                    if _html_block_ended(content, html_end):
-                        html_end = None
-                    following = None
-                else:
-                    following = _next_fence(content, fence)
+            elif not in_comment:
+                following = _next_fence(content, fence)
         fenced = fence is not None or following is not None
         fence = following
         fences.append(fenced)
@@ -461,7 +457,7 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
         visible.append(current)
         # A replacement container gets its own first opener, even inside hidden text.
         # A later opener on a closing line cannot start a standalone block.
-        if in_comment and (not was_in_comment or ended) and not closed_comment:
+        if in_comment and not html_line and (not was_in_comment or ended) and not closed_comment:
             # An indented opener can still continue existing prose.
             standalone_comment = content.lstrip().startswith("<!--") and not (
                 paragraph and content.startswith("    ")
