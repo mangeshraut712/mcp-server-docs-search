@@ -391,6 +391,7 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
     paragraph = False
     in_comment = False
     standalone_comment = False
+    blank_in_comment = False
 
     for line in lines:
         # Inspect the original line once: stripping comments must not create a fence.
@@ -465,10 +466,10 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
             standalone_comment = in_comment and not closed_comment
             paragraph = False
         elif current.strip() or (
-            was_in_comment and not paragraph and (ended or content.strip() != "-->")
+            was_in_comment and (ended or blank_in_comment or content.strip() != "-->")
         ):
-            # Hidden prose can start a paragraph in a sibling item or resume after
-            # a blank line. Later lazy continuations still need its indentation.
+            # Hidden blocks can interrupt lazy prose. A bare inline closer
+            # after a blank starts prose, but one after a block stays hidden.
             indented_code = not paragraph and content.startswith("    ")
             paragraph = (bool(content.strip()) and not html_line and not indented_code
                          and not _nonparagraph_block(content)
@@ -476,6 +477,7 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
                          and not (not paragraph and _is_link_definition(content)))
         elif not was_in_comment:
             paragraph = False
+        blank_in_comment = in_comment and not content.strip()
 
     return visible, fences
 

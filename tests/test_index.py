@@ -1197,3 +1197,17 @@ def test_unicode_whitespace_is_not_comment_indentation(tmp_path, space):
 def test_reference_requires_non_whitespace_label(tmp_path, label):
     prefix = f"[{label}]: /url\n2. Item"
     _assert_fence_context(tmp_path, prefix, "   ", "     " if label.strip() else "")
+
+
+@pytest.mark.parametrize("quote", ["", "> "])
+@pytest.mark.parametrize("block", ["# Heading", "---"])
+def test_hidden_block_ends_replacement_paragraph(tmp_path, quote, block):
+    lines = ["- <!-- note", "- Other", "  " + block, "-->", "ordinary paragraph"]
+    prefix = "\n".join(quote + line for line in lines)
+    _assert_fence_context(tmp_path, prefix, quote + "   ", quote)
+
+
+@pytest.mark.parametrize("blank", ["", "  ", "\n"])
+def test_inline_close_after_blank_starts_raw_paragraph(tmp_path, blank):
+    prefix = f"Intro <!-- note\n{blank}\n-->\n2. Not a list"
+    _assert_fence_context(tmp_path, prefix, "   ", "")
