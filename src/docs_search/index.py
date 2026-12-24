@@ -458,10 +458,9 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
         # A replacement container gets its own first opener, even inside hidden text.
         # A later opener on a closing line cannot start a standalone block.
         if in_comment and not html_line and (not was_in_comment or ended) and not closed_comment:
-            # An indented opener can still continue existing prose.
-            standalone_comment = content.lstrip().startswith("<!--") and not (
-                paragraph and content.startswith("    ")
-            )
+            # Four columns of indentation start code or continue prose.
+            # Only openers within the first three spaces start an HTML block.
+            standalone_comment = not content.startswith("    ") and content.lstrip().startswith("<!--")
         if standalone_comment:
             # A standalone comment is a block through its closing line. Hidden
             # text inside this block cannot start a lazy continuation.

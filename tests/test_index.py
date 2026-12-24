@@ -1170,3 +1170,9 @@ def test_html_in_replacement_item_prevents_lazy_paragraph(tmp_path, first, quote
 
 def test_raw_tag_inside_standalone_comment_does_not_start_html_block(tmp_path):
     _assert_fence_context(tmp_path, "<!-- note\n<pre>\n-->", "", "")
+
+
+@pytest.mark.parametrize("indent", ["    ", "\t"])
+def test_indented_code_comment_does_not_suppress_outdented_prose(tmp_path, indent):
+    prefix = f"{indent}<!-- note\n--> visible paragraph\n2. Not a list"
+    _assert_fence_context(tmp_path, prefix, "   ", "")
