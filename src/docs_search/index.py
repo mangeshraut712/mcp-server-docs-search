@@ -33,7 +33,7 @@ _THEMATIC_BREAK = re.compile(r" {0,3}(?P<marker>[-*_])(?: *(?P=marker)){2,} *$")
 # Common single-line link definitions can precede a list without a blank line.
 _ESCAPED_PUNCTUATION = re.compile(r"\\[" + re.escape(punctuation) + "]")
 _LINK_DEFINITION = re.compile(
-    r" {0,3}\[(?!\s*\])[^\[\]]{1,999}\]:[ \t]*(?:<[^<>]*>|(?P<bare>[^\s<>]+))"
+    r" {0,3}\[(?!\s*\])[^\[\]]{1,999}\]:[ \t]*(?:<[^<>]*>|(?P<bare>[^\x00-\x20\x7f<>]+))"
     r"""(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*"""
 )
 _SETEXT = re.compile(r"^ {0,3}(=+|-+)\s*$")
@@ -392,12 +392,14 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
     in_comment = False
     standalone_comment = False
     blank_in_comment = False
+    hidden_fence = None
 
     for line in lines:
         # Inspect the original line once: stripping comments must not create a fence.
         following = fence
         content = line
         html_line = False
+        hidden_code = False
         ended = False
         if markdown_fences:
             content, ended, continued = _container_content(
@@ -407,15 +409,22 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
             if ended:
                 fence = None
                 html_end = None
+                hidden_fence = None
                 standalone_comment = False
             # Preserve lazy prose through inline comments, until a blank line
             # or a container boundary. Literal lines otherwise end paragraphs.
             if not in_comment or html_end is not None or ended or not content.strip():
                 paragraph = continued
             # A replacement item can start an HTML block even in hidden text.
-            # Only a standalone Markdown comment suppresses nested HTML here.
+            # A fence inside an inline comment shields example tags, but must
+            # never suppress the comment closer or escape into visible text.
             if fence is None and html_end is None and not standalone_comment:
-                html_end = _html_block_start(content, paragraph)
+                if in_comment:
+                    previous = hidden_fence
+                    hidden_fence = _next_fence(content, hidden_fence)
+                    hidden_code = previous is not None or hidden_fence is not None
+                if not hidden_code:
+                    html_end = _html_block_start(content, paragraph)
             if html_end is not None:
                 html_line = True
                 paragraph = False
@@ -458,12 +467,16 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
         visible.append(current)
         # A replacement item can open a block on a later line while the
         # preceding comment still hides text. Keep it until the first close.
-        if in_comment and not standalone_comment and not html_line and not closed_comment:
+        if closed_comment:
+            hidden_fence = None
+        if in_comment and not standalone_comment and not html_line and not hidden_code and not closed_comment:
             standalone_comment = re.match(r" {0,3}<!--", content) is not None
         if standalone_comment:
             # A standalone comment is a block through its closing line. Hidden
             # text inside this block cannot start a lazy continuation.
             standalone_comment = in_comment and not closed_comment
+            paragraph = False
+        elif hidden_code and not current.strip():
             paragraph = False
         elif current.strip() or (
             was_in_comment and (ended or blank_in_comment or content.strip() != "-->")

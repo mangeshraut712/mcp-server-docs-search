@@ -1211,3 +1211,32 @@ def test_hidden_block_ends_replacement_paragraph(tmp_path, quote, block):
 def test_inline_close_after_blank_starts_raw_paragraph(tmp_path, blank):
     prefix = f"Intro <!-- note\n{blank}\n-->\n2. Not a list"
     _assert_fence_context(tmp_path, prefix, "   ", "")
+
+
+@pytest.mark.parametrize("quote", ["", "> "])
+def test_hidden_html_item_cannot_start_lazy_paragraph(tmp_path, quote):
+    lines = ["- <!-- note", "- <div>", "  hidden", "  -->", "ordinary paragraph"]
+    _assert_fence_context(tmp_path, "\n".join(quote + line for line in lines), quote + "   ", quote)
+
+
+@pytest.mark.parametrize("marker", ["~~~", "`" * 3])
+def test_inline_comment_fence_contains_raw_html(tmp_path, marker):
+    prefix = f"Intro <!-- note\n{marker}html\n<pre>\n{marker}\n-->"
+    _assert_fence_context(tmp_path, prefix, "", "")
+
+
+@pytest.mark.parametrize("space", ["\u00a0", "\u2003"])
+def test_non_ascii_space_in_reference_destination(tmp_path, space):
+    prefix = f"- <!-- note\n- [ref]: /two{space}words\n-->\nordinary paragraph"
+    _assert_fence_context(tmp_path, prefix, "   ", "")
+
+
+def test_unclosed_hidden_fence_stops_at_comment_end(tmp_path):
+    _assert_fence_context(tmp_path, "Intro <!-- note\n~~~html\n<pre>\n--> visible", "", "")
+
+
+@pytest.mark.parametrize("char", [" ", "\t", "\x01", "\x7f"])
+def test_bare_reference_rejects_ascii_space_and_control_characters(char):
+    from docs_search.index import _is_link_definition
+
+    assert not _is_link_definition(f"[ref]: /two{char}words")
