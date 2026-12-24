@@ -1240,3 +1240,15 @@ def test_bare_reference_rejects_ascii_space_and_control_characters(char):
     from docs_search.index import _is_link_definition
 
     assert not _is_link_definition(f"[ref]: /two{char}words")
+
+
+@pytest.mark.parametrize("destination", ["/a>b", "/a<b", ">path"])
+def test_bare_reference_with_angle_brackets_ends_list_paragraph(tmp_path, destination):
+    prefix = f"- <!-- note\n- [ref]: {destination}\n-->\nordinary paragraph"
+    _assert_fence_context(tmp_path, prefix, "   ", "")
+
+
+def test_unclosed_angle_destination_is_not_a_bare_reference():
+    from docs_search.index import _is_link_definition
+
+    assert not _is_link_definition("[ref]: <unfinished")

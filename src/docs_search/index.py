@@ -33,7 +33,7 @@ _THEMATIC_BREAK = re.compile(r" {0,3}(?P<marker>[-*_])(?: *(?P=marker)){2,} *$")
 # Common single-line link definitions can precede a list without a blank line.
 _ESCAPED_PUNCTUATION = re.compile(r"\\[" + re.escape(punctuation) + "]")
 _LINK_DEFINITION = re.compile(
-    r" {0,3}\[(?!\s*\])[^\[\]]{1,999}\]:[ \t]*(?:<[^<>]*>|(?P<bare>[^\x00-\x20\x7f<>]+))"
+    r" {0,3}\[(?!\s*\])[^\[\]]{1,999}\]:[ \t]*(?:<[^<>]*>|(?P<bare>(?!<)[^\x00-\x20\x7f]+))"
     r"""(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*"""
 )
 _SETEXT = re.compile(r"^ {0,3}(=+|-+)\s*$")
