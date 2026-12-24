@@ -1176,3 +1176,24 @@ def test_raw_tag_inside_standalone_comment_does_not_start_html_block(tmp_path):
 def test_indented_code_comment_does_not_suppress_outdented_prose(tmp_path, indent):
     prefix = f"{indent}<!-- note\n--> visible paragraph\n2. Not a list"
     _assert_fence_context(tmp_path, prefix, "   ", "")
+
+
+@pytest.mark.parametrize("quote", ["", "> "])
+@pytest.mark.parametrize("marker", ["- ", "1. "])
+def test_delayed_comment_opener_in_replacement_item(tmp_path, quote, marker):
+    indent = " " * len(marker)
+    lines = ["- <!-- first", marker + "Other", indent + "<!-- second",
+             indent + "hidden", indent + "-->", "ordinary paragraph"]
+    _assert_fence_context(tmp_path, "\n".join(quote + line for line in lines), quote + "   ", quote)
+
+
+@pytest.mark.parametrize("space", ["\u00a0", "\u2003"])
+def test_unicode_whitespace_is_not_comment_indentation(tmp_path, space):
+    prefix = f"{space}<!-- note\n--> visible paragraph\n2. Not a list"
+    _assert_fence_context(tmp_path, prefix, "   ", "")
+
+
+@pytest.mark.parametrize("label", ["\u00a0", " \u2003\t", "a\u00a0"])
+def test_reference_requires_non_whitespace_label(tmp_path, label):
+    prefix = f"[{label}]: /url\n2. Item"
+    _assert_fence_context(tmp_path, prefix, "   ", "     " if label.strip() else "")

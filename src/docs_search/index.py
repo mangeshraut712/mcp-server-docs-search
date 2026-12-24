@@ -33,7 +33,7 @@ _THEMATIC_BREAK = re.compile(r" {0,3}(?P<marker>[-*_])(?: *(?P=marker)){2,} *$")
 # Common single-line link definitions can precede a list without a blank line.
 _ESCAPED_PUNCTUATION = re.compile(r"\\[" + re.escape(punctuation) + "]")
 _LINK_DEFINITION = re.compile(
-    r" {0,3}\[(?![ \t]*\])[^\[\]]{1,999}\]:[ \t]*(?:<[^<>]*>|(?P<bare>[^\s<>]+))"
+    r" {0,3}\[(?!\s*\])[^\[\]]{1,999}\]:[ \t]*(?:<[^<>]*>|(?P<bare>[^\s<>]+))"
     r"""(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*"""
 )
 _SETEXT = re.compile(r"^ {0,3}(=+|-+)\s*$")
@@ -455,12 +455,10 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
             closed_comment = True
             current = current[:start] + current[end + 3 :]
         visible.append(current)
-        # A replacement container gets its own first opener, even inside hidden text.
-        # A later opener on a closing line cannot start a standalone block.
-        if in_comment and not html_line and (not was_in_comment or ended) and not closed_comment:
-            # Four columns of indentation start code or continue prose.
-            # Only openers within the first three spaces start an HTML block.
-            standalone_comment = not content.startswith("    ") and content.lstrip().startswith("<!--")
+        # A replacement item can open a block on a later line while the
+        # preceding comment still hides text. Keep it until the first close.
+        if in_comment and not standalone_comment and not html_line and not closed_comment:
+            standalone_comment = re.match(r" {0,3}<!--", content) is not None
         if standalone_comment:
             # A standalone comment is a block through its closing line. Hidden
             # text inside this block cannot start a lazy continuation.
