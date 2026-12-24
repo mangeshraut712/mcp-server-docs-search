@@ -1135,3 +1135,20 @@ def test_later_comment_opener_is_inline(tmp_path, first):
 def test_initial_comment_remains_standalone_until_first_close(tmp_path, first):
     prefix = f"{first}\n--> still part of the block\n2. List"
     _assert_fence_context(tmp_path, prefix, "   ", "     ")
+
+
+@pytest.mark.parametrize("quote", ["", "> "])
+@pytest.mark.parametrize("marker", ["- ", "1. "])
+@pytest.mark.parametrize("first", ["- <!-- first", "- Intro <!-- first"])
+def test_replacement_item_restarts_standalone_comment(tmp_path, first, marker, quote):
+    indent = " " * len(marker)
+    lines = [first, marker + "<!-- second", indent + "hidden", indent + "-->", "ordinary paragraph"]
+    prefix = "\n".join(quote + line for line in lines)
+    _assert_fence_context(tmp_path, prefix, quote + "   ", quote)
+
+
+@pytest.mark.parametrize("marker", ["- ", "1. "])
+def test_inline_comment_in_replacement_item_keeps_lazy_prose(tmp_path, marker):
+    indent = " " * len(marker)
+    prefix = f"- <!-- first\n{marker}Intro <!-- second\n{indent}hidden\n{indent}-->\nordinary paragraph"
+    _assert_fence_context(tmp_path, prefix, indent + "  ", indent + "  ")

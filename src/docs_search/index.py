@@ -459,8 +459,9 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
             closed_comment = True
             current = current[:start] + current[end + 3 :]
         visible.append(current)
+        # A replacement container gets its own first opener, even inside hidden text.
         # A later opener on a closing line cannot start a standalone block.
-        if in_comment and not was_in_comment and not closed_comment:
+        if in_comment and (not was_in_comment or ended) and not closed_comment:
             # An indented opener can still continue existing prose.
             standalone_comment = content.lstrip().startswith("<!--") and not (
                 paragraph and content.startswith("    ")
