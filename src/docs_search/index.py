@@ -486,12 +486,12 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
             # text inside this block cannot start a lazy continuation.
             standalone_comment = in_comment and not closed_comment
             paragraph = False
-        elif hidden_code and not current.strip():
+        elif hidden_code and not current.strip(" \t"):
             paragraph = False
         elif was_in_comment and continued:
             # A lazy continuation cannot be a Setext underline.
             paragraph = True
-        elif current.strip() or was_in_comment:
+        elif current.strip(" \t") or was_in_comment:
             # A closing line can resume inline prose even after a hidden heading.
             indented_code = not paragraph and content.startswith("    ")
             paragraph = (bool(content.strip(" \t")) and not html_line and not indented_code
