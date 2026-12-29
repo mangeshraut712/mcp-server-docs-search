@@ -1307,3 +1307,15 @@ def test_blank_outer_quote_ends_hidden_nested_paragraph(tmp_path, blank):
 def test_unicode_space_keeps_hidden_html_block_open(tmp_path, space):
     prefix = f"- <!-- note\n- <div>\n  {space}\n  -->\nordinary paragraph"
     _assert_fence_context(tmp_path, prefix, "   ", "")
+
+
+@pytest.mark.parametrize("space", ["\u00a0", "\u2003"])
+def test_hidden_hash_with_unicode_space_keeps_lazy_prose(tmp_path, space):
+    prefix = f"- Item <!-- note\n#{space}not a heading\nlazy\n  -->"
+    _assert_fence_context(tmp_path, prefix, "    ", "  ")
+
+
+@pytest.mark.parametrize("space", ["\u00a0", "\u2003"])
+def test_unicode_space_does_not_close_hidden_fence(tmp_path, space):
+    prefix = f"Intro <!-- note\n~~~html\n~~~{space}\n<pre>\n~~~\n-->"
+    _assert_fence_context(tmp_path, prefix, "", "")

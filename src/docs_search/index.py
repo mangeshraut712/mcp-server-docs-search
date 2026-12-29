@@ -63,7 +63,7 @@ def _next_fence(line: str, fence: tuple[str, int] | None) -> tuple[str, int] | N
             return None
         return marker[0], len(marker)
     char, length = fence
-    if marker[0] == char and len(marker) >= length and not tail.strip():
+    if marker[0] == char and len(marker) >= length and not tail.strip(" \t"):
         return None
     return fence
 
@@ -186,7 +186,7 @@ def _is_link_definition(text: str) -> bool:
 
 def _nonparagraph_block(text: str) -> bool:
     return bool(_THEMATIC_BREAK.fullmatch(text)
-                or re.match(r"^ {0,3}(?:#{1,6}(?:\s|$)|>|<!--)", text)
+                or re.match(r"^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|<!--)", text)
                 or _next_fence(text, None) is not None
                 or _html_block_start(text, True) is not None)
 
