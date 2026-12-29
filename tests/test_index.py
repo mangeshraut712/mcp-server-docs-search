@@ -1295,3 +1295,15 @@ def test_hidden_list_item_before_example_fence(tmp_path, marker):
 def test_hidden_equals_with_unicode_space_keeps_lazy_prose(tmp_path, space):
     prefix = f"- Item <!-- note\n  ==={space}\nlazy\n  -->"
     _assert_fence_context(tmp_path, prefix, "    ", "  ")
+
+
+@pytest.mark.parametrize("blank", [">", "> \t"])
+def test_blank_outer_quote_ends_hidden_nested_paragraph(tmp_path, blank):
+    prefix = f"Intro <!-- note\n> > Quote\n{blank}\n-->\n2. Not a list"
+    _assert_fence_context(tmp_path, prefix, "   ", "")
+
+
+@pytest.mark.parametrize("space", ["\u00a0", "\u2003"])
+def test_unicode_space_keeps_hidden_html_block_open(tmp_path, space):
+    prefix = f"- <!-- note\n- <div>\n  {space}\n  -->\nordinary paragraph"
+    _assert_fence_context(tmp_path, prefix, "   ", "")

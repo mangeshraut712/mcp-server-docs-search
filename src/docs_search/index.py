@@ -160,7 +160,7 @@ def _html_block_ended(text: str, end: str) -> bool:
     if end == "raw":
         return _HTML_RAW_END.search(text) is not None
     if end == "blank":
-        return not text.strip()
+        return not text.strip(" \t")
     return end in text
 
 
@@ -262,7 +262,7 @@ def _container_content(
             pos += container.indent
             container.empty = False
             continue
-        if paragraph and not _interrupts_paragraph(expanded[pos:], True):
+        if paragraph and pos < content_end and not _interrupts_paragraph(expanded[pos:], True):
             return expanded[pos:], False, paragraph
         del containers[depth:]
         ended = True
